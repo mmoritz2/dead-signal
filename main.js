@@ -1,6 +1,7 @@
+import { encounters } from './encounters.js'
 import * as T from './assets/three.module.min.js'
 import { $, pad, prefs, show, save } from './menu.js'
-import { audio, sound } from './audio.js'
+import { audio, sound, tension } from './audio.js'
 import { station } from './station.js'
 import { atlas, texture, V, mesh, group } from './geometry.js'
 import { infected, emitter } from './actors.js'
@@ -11,7 +12,7 @@ const canvas = $('world'),
   rig = group(scene),
   cam = new T.PerspectiveCamera(72, 1, 0.035, 75)
 rig.add(cam)
-let renderer, s, session, stage, crowd, device, torch, flash, bolt, shock, panels, aimDot, vrMask
+let actionFX, renderer, s, session, stage, crowd, device, torch, flash, bolt, shock, panels, aimDot, vrMask
 let yaw = 0,
   pitch = 0,
   trigger = false,
@@ -86,6 +87,7 @@ async function init() {
   film.colorSpace = T.SRGBColorSpace
   stage = station(scene, mats, outfit, velvet, film)
   crowd = infected(scene, outfit, mats[3])
+  actionFX = encounters(scene)
   device = emitter(scene, mats, outfit)
   torch = new T.SpotLight(0xfff1da, 39, 20, 0.36, 0.83, 1.45)
   flash = new T.PointLight(0x4affee, 0, 3)
@@ -310,7 +312,13 @@ function status() {
       s.kills +
       ' kills &nbsp; / &nbsp; ' +
       Math.floor(s.time) +
-      's survived</p>' +
+      's survived</p><p>' +
+      s.score.toLocaleString('en-US') +
+      ' points &nbsp; / &nbsp; Best streak ' +
+      s.longest +
+      ' &nbsp; / &nbsp; ' +
+      s.bosses +
+      ' bosses</p>' +
       (s.mode === 'paused'
         ? '<p>Move with WASD. Hold right mouse and drag to look. Left-click to fire. Q turns 180°. E interacts. R recharges. Space triggers a shockwave.</p>'
         : ''),
@@ -335,6 +343,7 @@ addEventListener('keydown', (e) => {
   }
   if (!playing()) return
   keys.add(e.code)
+  if (e.code === 'Enter') G.rush(s)
   if (e.code === 'KeyX') G.swap(s)
   if (e.code === 'KeyQ') {
     yaw += Math.PI
@@ -408,7 +417,7 @@ function emit(type, p) {
     bolt.scale.y = from.distanceTo(end)
     bolt.quaternion.setFromUnitVectors(up, end.sub(from).normalize())
   } else if (type === 'pulse') shock.position.set(p.x, 0.54, p.z)
-  if (['fire', 'hurt', 'pulse'].includes(type)) {
+  if (['fire', 'hurt', 'pulse', 'pickup', 'film', 'whistle'].includes(type)) {
     const pad = hands[type === 'pulse' ? 'left' : 'right']?.source.gamepad
     pad?.hapticActuators?.[0]?.pulse(type === 'fire' ? 0.32 : 0.8, type === 'fire' ? 48 : 210)
   }
@@ -448,6 +457,9 @@ function input() {
       yaw -= (Math.sign(turn) * prefs.snap * Math.PI) / 180
       turnReady = false
     }
+    const rush = left?.buttons[5]?.pressed
+    if (rush && !hands.left.buttons[5]) G.rush(s)
+    if (hands.left) hands.left.buttons[5] = rush
     const a = right?.buttons[4]?.pressed
     if (a && !hands.right.buttons[4] && playing()) G.reload(s)
     if (hands.right) hands.right.buttons[4] = a
@@ -481,15 +493,18 @@ function draw() {
   if (!s) return
   pose()
   status()
-  if (prefs.best < s.round) {
-    prefs.best = s.round
+  if (prefs.best < s.round || prefs.high < s.score) {
+    prefs.high = Math.max(s.score, prefs.high)
+    prefs.best = Math.max(prefs.best, s.round)
     save()
   }
   const t = s.time,
     recoil = Math.max(0, s.blast - 0.07),
     charge = Math.sin((s.reload / 1.28) * Math.PI)
+  tension(s, forward)
   stage(s)
   crowd(s)
+  actionFX(s, eye)
   const obj = device.root
   obj.position.copy(origin)
   if (session && hands.right?.hand.visible) hands.right.hand.getWorldQuaternion(obj.quaternion)
@@ -509,7 +524,8 @@ function draw() {
   obj.translateZ(recoil * 0.26)
   obj.rotateX(recoil * 0.74 - charge * 0.85)
   device.configure(s.gun)
-  const color = G.guns[s.gun].color
+  const color = s.effects.surge ? 0xffa924 : G.guns[s.gun].color
+  device.glow.color.setHex(color)
   if (s.reload) device.glow.color.setHex(0xff5022)
   flash.color.setHex(color)
   bolt.material.color.setHex(color)
@@ -530,23 +546,50 @@ function draw() {
   }
   bolt.visible = recoil > 0.045
   bolt.material.opacity = recoil * 7
-  shock.visible = s.shock > 11.35
-  shock.scale.setScalar(0.1 + (12 - s.shock) * 7.5)
-  shock.material.opacity = (s.shock - 11.35) * 1.45
-  const a = G.nearby(s),
-    msg = s.timer
+  shock.visible = s.pulseFx > 0
+  shock.scale.setScalar(0.1 + (0.65 - s.pulseFx) * 7.5)
+  shock.material.opacity = s.pulseFx * 1.45
+  const boss = s.mobs.find((m) => m.boss)
+  const a = G.nearby(s)
+  const rush = s.rest ? (session ? 'Y' : 'Enter') + ' • Call early  +' + Math.ceil(s.rest) * 50 : ''
+  const statusEffects = Object.entries(s.effects)
+    .filter(([, v]) => v > 0)
+    .map(([k, v]) => ({
+      color: '#' + G.powers[k].color.toString(16).padStart(6, '0'),
+      text: G.powers[k].name + ' ' + Math.ceil(v) + 's',
+    }))
+  if (s.rewind) statusEffects.push({ color: '#ffe0a1', text: 'Extra life' })
+  else if (s.film.length < 3 && s.film.length > 0)
+    statusEffects.push({ color: '#ffe0a1', text: 'Film ' + s.film.length + '/3' })
+  const danger = s.warning && Math.hypot(s.warning.x - s.p.x, s.warning.z - s.p.z) < s.warning.radius
+  const last = !s.pending && s.mobs.length === 1 ? s.mobs[0] : null
+  const angle = last
+    ? Math.atan2(
+        (last.x - s.p.x) * -forward.z + (last.z - s.p.z) * forward.x,
+        (last.x - s.p.x) * forward.x + (last.z - s.p.z) * forward.z,
+      )
+    : 0
+  const locate =
+    last && Math.hypot(last.x - s.p.x, last.z - s.p.z) > 3
+      ? 'Last infected • ' +
+        G.room(last) +
+        ' • ' +
+        (Math.abs(angle) > 2.5 ? 'Behind' : angle > 0.4 ? 'Right' : angle < -0.4 ? 'Left' : 'Ahead')
+      : ''
+  const msg = danger
+    ? 'Move out of the red circle!'
+    : s.timer
       ? s.msg
       : a
         ? (a.lock ? '' : session ? 'GRIP  ·  ' : '[E]  ') + a.label
-        : s.rest
-          ? 'Next round in ' + Math.ceil(s.rest)
-          : !session && s.time < 5
+        : locate ||
+          (!session && s.time < 5 && !s.kills
             ? 'Left click • Fire    /    Hold right + drag • Look    /    Q • 180°'
-            : ''
+            : '')
   const round = 'ROUND ' + pad(s.round),
-    ammo = s.reload ? 'CHARGING' : pad(s.ammo) + ' / ' + s.capacity,
+    ammo = s.effects.surge ? '∞' : s.reload ? 'CHARGING' : pad(s.ammo) + ' / ' + s.capacity,
     wave = s.shock ? 'PULSE ' + Math.ceil(s.shock) + 's' : 'PULSE READY'
-  const remaining = s.pending + s.mobs.length + ' infected • ' + G.room(s.p)
+  const remaining = (s.rest ? 'Intermission' : s.pending + s.mobs.length + ' infected') + ' • ' + G.room(s.p)
   aimDot.visible = !!session && playing()
   vrMask.visible = !!session && (s.hurt > 0 || (prefs.comfort && walking && playing()))
   if (session) {
@@ -570,7 +613,11 @@ function draw() {
         ? [
             round + '   ' + s.hp + ' HP   ' + s.scrap + ' SCRAP',
             G.guns[s.gun].name + '  ' + ammo + '    ' + wave,
-            G.objective(s),
+            boss ? 'Conductor  ' + Math.ceil((boss.hp * 100) / boss.maxHp) + '%' : G.objective(s),
+            s.score +
+              ' PTS  ' +
+              (s.chain > 1 ? '×' + Math.min(5, s.chain) + '  ' : '') +
+              statusEffects.map((v) => v.text).join('  '),
           ]
         : null,
     )
@@ -582,10 +629,14 @@ function draw() {
       playing()
         ? msg
           ? [msg]
-          : null
+          : s.rest
+            ? ['Round ' + pad(s.round) + ' in ' + Math.ceil(s.rest) + 's', rush]
+            : s.pointsTime
+              ? ['+' + s.points + '   •   ' + s.chain + ' streak']
+              : null
         : [
             title(),
-            round + '   ' + s.kills + ' KILLS',
+            round + '   ' + s.kills + ' KILLS   ' + s.score + ' PTS',
             'Right trigger • ' + (s.mode === 'paused' ? 'Resume' : 'Retry') + '      B • Exit',
           ],
     )
@@ -596,6 +647,27 @@ function draw() {
     $('wave').textContent = round
     $('left').textContent = remaining
     $('goal').textContent = G.objective(s)
+    $('score').textContent = s.score.toLocaleString('en-US') + ' PTS'
+    $('chain').textContent = s.chain > 1 ? '×' + Math.min(5, s.chain) + '  •  ' + s.chain + ' STREAK' : ''
+    $('decay').style.transform = 'scaleX(' + s.streakTime / 4.5 + ')'
+    $('points').textContent = s.pointsTime ? '+' + s.points + (s.chain % 3 === 0 ? '   PULSE READY' : '') : ''
+    $('points').style.opacity = Math.min(1, s.pointsTime * 3)
+    $('points').style.transform = 'translateY(' + (s.pointsTime - 1.15) * 25 + 'px)'
+    $('conductor').hidden = !boss
+    if (boss) $('conductor').style.setProperty('--fill', (100 * boss.hp) / boss.maxHp + '%')
+    $('notice').classList.toggle('danger', !!danger)
+    const buffs = statusEffects
+      .map((v) => '<span style="color:' + v.color + '">' + v.text + '</span>')
+      .join('')
+    if ($('effects').dataset.key !== buffs) {
+      $('effects').dataset.key = buffs
+      $('effects').innerHTML = buffs
+    }
+    const restInfo = s.rest ? '<b>Round ' + pad(s.round) + ' in ' + Math.ceil(s.rest) + 's</b>' + rush : ''
+    if ($('rush').dataset.key !== restInfo) {
+      $('rush').dataset.key = restInfo
+      $('rush').innerHTML = restInfo
+    }
     $('notice').textContent = msg
     $('reticle').classList.toggle('hit', s.hit > 0)
     $('stats').innerHTML = '<b><strong>+</strong> ' + s.hp + '</b> HP<br>' + s.scrap + ' SCRAP'
@@ -659,6 +731,15 @@ window.render_game_to_text = () =>
           pending: s.pending,
           hp: s.hp,
           kills: s.kills,
+          score: s.score,
+          chain: s.chain,
+          high: prefs.high,
+          bosses: s.bosses,
+          warning: s.warning,
+          drops: s.drops,
+          effects: s.effects,
+          film: s.film,
+          rewind: s.rewind,
           scrap: s.scrap,
           ammo: s.ammo,
           recharge: s.reload,
@@ -670,7 +751,7 @@ window.render_game_to_text = () =>
           interaction: G.nearby(s),
           stations: G.stations,
           blocks: s.blocks,
-          infected: s.mobs.map(({ x, z, hp, stun, fast, heavy, attack }) => ({
+          infected: s.mobs.map(({ x, z, hp, stun, fast, heavy, attack, boss }) => ({
             x,
             z,
             hp,
@@ -678,6 +759,7 @@ window.render_game_to_text = () =>
             fast,
             heavy,
             attack,
+            boss,
           })),
           calls: renderer.info.render.calls,
           triangles: renderer.info.render.triangles,

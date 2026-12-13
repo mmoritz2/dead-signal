@@ -28,6 +28,43 @@ export function infected(scene, atlas, skinMap) {
   const shadow = gradient(),
     cache = [],
     active = new Map()
+  // Only one conductor is alive at once, so the uniform follows his pooled rig.
+  const cap = new T.Group(),
+    regalia = new T.Group(),
+    trim = neon(),
+    cloth = lit(atlas[3])
+  const badge = new Batch()
+  badge.cyl(cloth, 0x393841, 0, 0.156, 0, 0.148, 0.09, 0, 0, 20)
+  badge.cyl(trim, 0xffb445, 0, 0.137, 0, 0.15, 0.012, 0, 0, 20)
+  badge.ball(cloth, 0x352624, 0, 0.108, 0.114, 0.126, 0.019, 0.11)
+  badge.cyl(trim, 0xff4520, 0, 0.169, 0.15, 0.031, 0.014, Math.PI / 2)
+  badge.build(cap)
+  for (const a of [-1, 1]) {
+    badge.ball(cloth, 0x615041, a * 0.246, 0.515, 0, 0.136, 0.106, 0.149)
+    badge.cyl(trim, 0xff7513, a * 0.246, 0.54, 0, 0.144, 0.019)
+    for (let j = 0; j < 5; j++)
+      badge.cyl(trim, 0xffcf60, a * 0.071, 0.415 - j * 0.064, 0.161, 0.012, 0.024, Math.PI / 2)
+    badge.box(cloth, 0x815446, a * 0.126, 0.317, 0.123, 0.06, 0.516, 0.044, 0, 0.15, a * -0.21)
+    badge.box(trim, 0xff5223, a * 0.126, 0.317, 0.149, 0.012, 0.51, 0.012, 0, 0, a * -0.21)
+  }
+  badge.add(trim, 0xff7016, new T.TorusGeometry(0.38, 0.012, 5, 38), 0, 0.66, -0.22)
+  for (let j = 0; j < 12; j++) {
+    const a = (j * Math.PI) / 6
+    badge.box(
+      trim,
+      0xffbc31,
+      Math.sin(a) * 0.34,
+      0.66 + Math.cos(a) * 0.34,
+      -0.22,
+      0.013,
+      0.052,
+      0.01,
+      0,
+      0,
+      -a,
+    )
+  }
+  badge.build(regalia)
   function model() {
     const [mask, jacket, fabric, rubber] = atlas.map((m) => lit(m)),
       light = neon()
@@ -302,6 +339,11 @@ export function infected(scene, atlas, skinMap) {
     for (const m of all) {
       if (!active.has(m)) active.set(m, cache.pop() || model())
       const { root, body, head, hips, limbs, mat, light, respirator, bare } = active.get(m)
+      if (m.boss && cap.parent !== head) {
+        head.add(cap)
+        body.add(regalia)
+      }
+      if (cap.parent === head) cap.visible = regalia.visible = !!m.boss
       bare.visible = !m.heavy && m.id % 3 !== 1
       respirator.visible = !bare.visible
       root.visible = true
@@ -310,7 +352,7 @@ export function infected(scene, atlas, skinMap) {
       root.scale.setScalar(m.scale)
       const fall = Math.min(1, (m.down || 0) * 2.1),
         wave = Math.sin(m.stride),
-        lean = Math.sin(s.time * 3 + m.id),
+        lean = s.effects.freeze ? 0 : Math.sin(s.time * 3 + m.id),
         swing = m.attack ? Math.sin(Math.min(1, (1.65 - m.attack) * 1.65) * Math.PI) : 0
       hips.position.y = 0.93 - 0.035 * Math.abs(wave) - fall * 0.75 - Math.max(0, (m.down || 0) - 1) * 0.62
       hips.rotation.x = -fall * 1.58
@@ -331,8 +373,11 @@ export function infected(scene, atlas, skinMap) {
         )
         elbow.rotation.x = -0.45 - 0.13 * lean
       }
-      mat[1].color.setHex(m.heavy ? 0xff7d49 : m.fast ? 0xff956d : m.id % 2 ? 0x718da4 : 0xffffff)
+      mat[1].color.setHex(
+        m.boss ? 0xb84532 : m.heavy ? 0xff7d49 : m.fast ? 0xff956d : m.id % 2 ? 0x718da4 : 0xffffff,
+      )
       for (const material of mat) material.emissive.setRGB(m.flash * 3, m.flash * 0.7, m.flash * 0.36)
+      if (s.effects.freeze && !fall) for (const material of mat) material.emissive.setRGB(0.03, 0.23, 0.36)
       light.color.setHex(fall ? 0x161311 : m.heavy ? 0xff3d22 : 0xffffff)
     }
   }

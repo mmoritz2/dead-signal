@@ -55,12 +55,13 @@ for (let i = 0; i < 16500; i++) {
       ctx.fillRect(x + Math.random() * 5, y + Math.random() * 3, Math.random() * 2, 1)
 }
 $('menu').style.setProperty('--wear', 'url(' + c.toDataURL() + ')')
-export const prefs = { best: 0, sound: true, speed: 100, sensitivity: 100, snap: 30, comfort: true }
+export const prefs = { high: 0, best: 0, sound: true, speed: 100, sensitivity: 100, snap: 30, comfort: true }
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem('deadSignal')))
 } catch {}
 export function save() {
   $('best').textContent = pad(prefs.best)
+  $('high').textContent = prefs.high.toLocaleString('en-US')
   $('sound').innerHTML = svg(prefs.sound ? 'sound' : 'muted')
   $('sound').ariaLabel = prefs.sound ? 'Mute audio' : 'Enable audio'
   try {
@@ -97,14 +98,16 @@ $('help').onclick = () =>
       row('Turn / 180°', '← → / Q') +
       row('Fire / Recharge', 'Left click / R') +
       row('Shockwave / Use / Swap', 'Space / E / X') +
+      row('Call next round early', 'Enter') +
       row('Pause / Fullscreen', 'Esc or P / F') +
       '<small>VR controllers</small>' +
       row('Move / Snap turn', 'Left / Right stick') +
       row('Aim & fire', 'Right trigger') +
       row('Shockwave', 'Left trigger') +
       row('Recharge / Swap / Use', 'A / X / Right grip') +
+      row('Call next round early', 'Y') +
       row('Pause / Resume', 'Left grip') +
-      '<p>The gold mystery box costs 200 scrap. Enter the cinema to the right of the starting platform to find a wall gun and the door to Ward 6.</p>',
+      '<p>Walk through glowing pickups for temporary powers. Collect reels in the cinema, ward and projection room for an extra life. Chain three kills to recharge your shockwave. The gold mystery box costs 200 scrap. Enter the cinema to the right of the starting platform to find a wall gun and the door to Ward 6.</p>',
   )
 $('settings').onclick = () => {
   show(

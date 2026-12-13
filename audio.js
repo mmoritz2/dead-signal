@@ -64,6 +64,29 @@ export function sound(key, pan = 0) {
   if (!ctx || !prefs.sound) return
   const hiss = (f, e, t, v) => voice(f, e, t, v, pan, 0, 'noise')
   switch (key) {
+    case 'conductor':
+      for (const f of [92, 116, 138]) voice(f, f * 0.81, 2.9, 0.22, pan, 0.07, 'triangle')
+      hiss(323, 58, 2.3, 0.35)
+      break
+    case 'whistle':
+      for (const i of [0, 0.54, 1.03, 1.38]) voice(658, 872, 0.38, 0.12, 0, i, 'triangle')
+      break
+    case 'impact':
+      voice(175, 28, 1.17, 0.52, pan)
+      hiss(1660, 33, 1.5, 0.72)
+      break
+    case 'rewind':
+      voice(280, 1730, 1.4, 0.18)
+      hiss(70, 2600, 1.8, 0.26)
+      break
+    case 'victory':
+    case 'film':
+    case 'combo':
+    case 'pickup':
+      for (const [j, f] of [392, 494, 587, 784].entries())
+        voice(f, f, 0.42, 0.115, pan, j * 0.082, 'triangle')
+      if (key === 'victory') voice(196, 98, 2.45, 0.3)
+      break
     case 'dread':
       hiss(1100, 65, 2.4, 0.5)
       for (const hz of [68, 73, 138]) voice(hz * 1.5, hz * 0.49, 2.65, 0.125, pan, 0.01, 'triangle')
@@ -133,4 +156,53 @@ export function sound(key, pan = 0) {
         voice(196, 196 * (key === 'round' ? 0.52 : 1 + i * 0.5), 1.55, 0.21, 0, i * 0.28)
       break
   }
+}
+
+// A quiet rail rhythm accelerates as the horde closes in. Use the simulation
+// clock so pausing or stepping a test does not build up scheduled sounds.
+let run,
+  nextBeat = 0,
+  beat = 0
+export function tension(s, front) {
+  if (!ctx || !prefs.sound || s.mode !== 'playing') return
+  if (s !== run) {
+    run = s
+    nextBeat = 0
+    beat = 0
+  }
+  if (s.time < nextBeat) return
+  let nearest = null,
+    range = Infinity
+  for (const m of s.mobs) {
+    const r = Math.hypot(m.x - s.p.x, m.z - s.p.z)
+    if (r < range) {
+      range = r
+      nearest = m
+    }
+  }
+  const boss = s.mobs.some((m) => m.boss),
+    pressure = Math.max(0, 1 - range / 8)
+  nextBeat = s.time + (boss ? 0.33 : 0.55) - pressure * 0.103
+  if (s.rest || s.effects.freeze || !nearest) return
+  const pattern = [55, 55, 82.41, 55, 58.27, 55, 73.42, 51.91]
+  const f = pattern[beat % 8]
+  if (pressure || boss || beat % 2 === 0) {
+    voice(f * 1.2, f, 0.45, 0.043 + 0.073 * pressure, 0, 0, 'triangle')
+    voice(151, 46, 0.22, 0.041 + 0.09 * pressure)
+    if (boss || pressure > 0.38) voice(880, 264, 0.22, 0.055, 0, 0.14, 'noise')
+  }
+  if (s.hp <= 35 && beat % 2 === 0) {
+    voice(88, 36, 0.31, 0.19)
+    voice(76, 39, 0.24, 0.14, 0, 0.19)
+  }
+  if (range < 4.8 && beat % 3 === 0) {
+    const dx = nearest.x - s.p.x,
+      dz = nearest.z - s.p.z
+    if (dx * front.x + dz * front.z < 0) {
+      const pan = (-dx * front.z + dz * front.x) / (range || 1)
+      voice(184, 48, 0.74, 0.22, pan, 0, 'triangle')
+      voice(1220, 183, 0.54, 0.32, pan, 0, 'noise')
+    }
+  }
+  beat++
 }

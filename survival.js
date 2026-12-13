@@ -56,6 +56,17 @@ export const stations = {
   wallBuy: [13, 9.6, 'Buy Wraith', 300],
   portal: [19.25, -14, 'Return to platform', 0],
 }
+// Collect the missing film in the east wing to earn a single rewind.
+export const reels = [
+  { x: 10.15, z: 5, room: 'Grand Cinema' },
+  { x: 13.55, z: -4.75, room: 'Ward 6' },
+  { x: 12.9, z: -13.25, room: 'Projection' },
+]
+export const powers = {
+  surge: { name: 'Overdrive', color: 0xffaa26, duration: 12, detail: 'Unlimited charge' },
+  freeze: { name: 'Time stop', color: 0x5aefff, duration: 6, detail: 'Infected frozen' },
+  shield: { name: 'Shield', color: 0x59ff96, duration: 10, detail: 'Damage blocked' },
+}
 export const guns = {
   arc: { name: 'Arc pistol', capacity: 12, delay: 0.205, dmg: 52, bonus: 125, color: 0x59fff5 },
   wraith: { name: 'Wraith', capacity: 32, delay: 0.088, dmg: 46, bonus: 98, color: 0xef5231 },
@@ -179,7 +190,7 @@ export function move(s, p, dx, dz, r = 0.32) {
     }
   }
 }
-export function create(emit = () => {}) {
+export function create(emit = () => {}, random = Math.random) {
   const s = {
     mode: 'playing',
     p: vec(0, 6),
@@ -187,6 +198,21 @@ export function create(emit = () => {}) {
     round: 1,
     time: 0,
     kills: 0,
+    score: 0,
+    chain: 0,
+    longest: 0,
+    streakTime: 0,
+    points: 0,
+    pointsTime: 0,
+    drops: [],
+    effects: { surge: 0, freeze: 0, shield: 0 },
+    dropIndex: 0,
+    film: [],
+    rewind: false,
+    warning: null,
+    blastZone: null,
+    bosses: 0,
+    pulseFx: 0,
     scrap: 0,
     ammo: 12,
     capacity: 12,
@@ -218,6 +244,7 @@ export function create(emit = () => {}) {
     timer: 0,
     route: 0,
     emit,
+    random,
   }
   syncDoors(s)
   spawn(s)
@@ -234,9 +261,33 @@ function spawn(s) {
     x = nx
     z = nz
   }
-  const heavy = s.round >= 3 && i % 5 === 0,
+  // Start in sight. On later waves prefer varied entrances a short walking route away.
+  if (i === 0) z = -5.85
+  if (s.round > 1) {
+    const close = options.filter(([x, z]) => {
+      const p = { x, z },
+        distance = dist(p, s.p)
+      return (
+        distance > 5.2 &&
+        distance < 18 &&
+        !s.mobs.some((m) => dist(m, p) < 1.55) &&
+        (clear(s, p, s.p) || s.nodes.some((n) => n.cost + dist(n, p) < 21 && clear(s, p, n)))
+      )
+    })
+    if (close.length) [x, z] = close[Math.floor(s.random() * close.length)]
+  }
+  const boss = s.round % 3 === 0 && s.pending === 4 + s.round * 2
+  if (boss) {
+    const site = options.find(([x, z]) => {
+      const r = dist(s.p, { x, z })
+      return r > 5 && r < 12 && clear(s, { x, z }, s.p, 0)
+    })
+    if (site) [x, z] = site
+  }
+  const heavy = boss || (s.round >= 3 && i % 5 === 0),
     fast = !heavy && s.round >= 2 && i % 3 === 1
-  const scale = heavy ? 1.15 : fast ? 0.94 : 1
+  const scale = boss ? 1.43 : heavy ? 1.15 : fast ? 0.94 : 1
+  const hp = boss ? 900 + 150 * s.round : (heavy ? 270 : 100) + 15 * (s.round - 1)
   s.mobs.push({
     id: i,
     x,
@@ -244,7 +295,10 @@ function spawn(s) {
     scale,
     heavy,
     fast,
-    hp: (heavy ? 270 : 100) + 15 * (s.round - 1),
+    hp,
+    maxHp: hp,
+    boss,
+    call: 1.25,
     speed: Math.min(2.2, 0.83 + s.round * 0.12 + (i % 3) * 0.08) * (fast ? 1.64 : heavy ? 0.78 : 1),
     stride: i,
     angle: Math.atan2(s.p.x - x, s.p.z - z),
@@ -254,7 +308,10 @@ function spawn(s) {
   })
   s.pending--
   s.route = 0
-  s.emit('groan', { x, z })
+  if (boss) {
+    s.emit('conductor', { x, z })
+    message(s, 'The Conductor has arrived', 2.15)
+  } else s.emit('groan', { x, z })
 }
 export function objective(s) {
   return !s.gate
@@ -301,7 +358,7 @@ export function use(s) {
   }
   if (boxes[a.key]) {
     const choices = ['wraith', 'tempest', 'phantom'].filter((k) => k !== s.gun)
-    s.roll = { key: a.key, id: choices[Math.floor(Math.random() * choices.length)], left: 1.7 }
+    s.roll = { key: a.key, id: choices[Math.floor(s.random() * choices.length)], left: 1.7 }
     s.emit('draw')
     return
   }
@@ -330,7 +387,10 @@ export function use(s) {
     s.reload = 0
     message(s, 'Double damage • cell expanded')
   }
-  if (a.key === 'exit') s.mode = 'escaped'
+  if (a.key === 'exit') {
+    s.mode = 'escaped'
+    s.score += 2500
+  }
   s.emit(a.key === 'exit' ? 'escape' : 'switch')
 }
 export function reload(s) {
@@ -339,13 +399,92 @@ export function reload(s) {
     s.emit('reload')
   }
 }
+export function rush(s) {
+  if (s.mode !== 'playing' || s.rest <= 0.001) return
+  const bonus = Math.ceil(s.rest) * 50
+  s.score += bonus
+  s.rest = 0.001
+  message(s, 'Early departure  +' + bonus, 1.35)
+}
+function hurt(s, amount, source) {
+  if (s.hurt || s.effects.shield) return
+  s.hp = Math.max(0, s.hp - amount)
+  s.hurt = 0.66
+  s.emit('hurt', source)
+  if (s.hp) return
+  if (!s.rewind) {
+    s.mode = 'lost'
+    return
+  }
+  s.rewind = false
+  s.hp = 100
+  s.effects.shield = 6
+  s.shock = 0
+  s.emit('rewind')
+  message(s, 'Rewind • back from the dead', 2.6)
+}
+function loot(s, dt) {
+  for (const k of Object.keys(powers)) if (!s.rest) s.effects[k] = Math.max(0, s.effects[k] - dt)
+  for (const [i, r] of reels.entries()) {
+    if (s.film.includes(i) || dist(s.p, r) > 1.15 || !clear(s, s.p, r, 0)) continue
+    s.film.push(i)
+    s.score += 500
+    s.rewind = s.film.length === reels.length
+    message(
+      s,
+      s.rewind ? 'Rewind • one extra life' : 'Film ' + s.film.length + '/3 • collect all 3 for an extra life',
+      2.7,
+    )
+    s.emit('film')
+  }
+  for (let i = s.drops.length - 1; i >= 0; i--) {
+    const drop = s.drops[i]
+    drop.left -= dt
+    if (drop.left <= 0) {
+      s.drops.splice(i, 1)
+      continue
+    }
+    if (dist(s.p, drop) > 1.2 || !clear(s, s.p, drop, 0)) continue
+    s.drops.splice(i, 1)
+    const info = powers[drop.type]
+    s.effects[drop.type] = info.duration
+    if (drop.type === 'surge') {
+      s.ammo = s.capacity
+      s.reload = 0
+    }
+    if (drop.type === 'freeze') s.warning = null
+    s.score += 150
+    s.emit('pickup')
+    message(s, info.name + ' • ' + info.detail, 1.6)
+  }
+}
 function damage(s, m, value) {
   m.hp -= value
   m.flash = 0.12
   s.hit = 0.13
   if (m.hp <= 0) {
     s.kills++
-    s.scrap += m.heavy ? 180 : 100
+    s.chain = s.streakTime ? s.chain + 1 : 1
+    s.longest = Math.max(s.chain, s.longest)
+    s.streakTime = 4.5
+    s.points = (m.boss ? 1000 : m.heavy ? 200 : 100) * Math.min(5, s.chain)
+    s.score += s.points
+    s.pointsTime = 1.15
+    if (s.chain % 3 === 0) {
+      s.shock = 0
+      s.emit('combo')
+    }
+    s.scrap += m.boss ? 500 : m.heavy ? 180 : 100
+    if (m.boss) {
+      s.bosses++
+      s.warning = null
+      s.emit('victory')
+      message(s, 'Conductor down • +500 scrap', 2)
+    }
+    if (m.boss || s.kills % 4 === 1) {
+      const type = ['surge', 'freeze', 'shield'][s.dropIndex++ % 3]
+      s.drops.push({ x: m.x, z: m.z, left: 16, type })
+    }
     s.mobs.splice(s.mobs.indexOf(m), 1)
     m.down = 0
     s.dead.push(m)
@@ -355,6 +494,7 @@ function damage(s, m, value) {
 export function pulse(s) {
   if (s.shock > 0) return
   s.shock = 12
+  s.pulseFx = 0.65
   s.emit('pulse', s.p)
   for (const m of [...s.mobs])
     if (dist(s.p, m) < 4.8 && clear(s, s.p, m, 0)) {
@@ -394,9 +534,9 @@ export function trace(s, o, d) {
 export function shoot(s, o, d) {
   if (s.fire > 0 || s.reload || !s.ammo) return
   const spec = guns[s.gun]
-  s.fire = spec.delay
+  s.fire = spec.delay * (s.effects.surge ? 0.66 : 1)
   s.blast = 0.205
-  s.ammo--
+  if (!s.effects.surge) s.ammo--
   if (!s.ammo) reload(s)
   const { length, target, critical } = trace(s, o, d)
   s.emit('fire', { x: o.x + d.x * length, y: o.y + d.y * length, z: o.z + d.z * length })
@@ -416,6 +556,22 @@ export function shoot(s, o, d) {
 export function tick(s, dt) {
   if (s.mode !== 'playing') return
   s.time += dt
+  loot(s, dt)
+  for (const k of ['pulseFx', 'streakTime', 'pointsTime']) s[k] = Math.max(0, s[k] - dt)
+  if (!s.streakTime) s.chain = 0
+  if (s.blastZone && (s.blastZone.left -= dt) <= 0) s.blastZone = null
+  if (s.warning && (s.warning.left -= dt) <= 0) {
+    const zone = s.warning
+    s.warning = null
+    s.blastZone = { ...zone, left: 0.48 }
+    s.emit('impact', zone)
+    if (dist(s.p, zone) < zone.radius && clear(s, s.p, zone, 0)) hurt(s, 35, zone)
+    else {
+      s.score += 150
+      message(s, 'Dodged  +150', 1)
+    }
+    if (s.mode === 'lost') return
+  }
   for (const k of ['fire', 'blast', 'dark', 'warp', 'shock', 'hit', 'hurt', 'timer'])
     s[k] = Math.max(0, s[k] - dt)
   if (s.roll && (s.roll.left -= dt) <= 0) {
@@ -425,14 +581,17 @@ export function tick(s, dt) {
   }
   if ((s.scare -= dt) <= 0) {
     s.dark = s.power ? 1.55 : 3.2
-    s.scare = 19 + Math.random() * 13
+    s.scare = 19 + s.random() * 13
     s.emit('dread', s.mobs[0] || s.p)
   }
   if (s.reload) {
     s.reload = Math.max(0, s.reload - dt)
     if (!s.reload) s.ammo = s.capacity
   }
-  for (const m of s.dead) m.down += dt
+  for (const m of s.dead) {
+    m.down += dt
+    m.flash = Math.max(0, m.flash - dt)
+  }
   s.dead = s.dead.filter((m) => m.down < 1.8)
   if (s.rest) {
     s.rest = Math.max(0, s.rest - dt)
@@ -444,12 +603,14 @@ export function tick(s, dt) {
   } else if (s.pending === 0 && !s.mobs.length) {
     s.round++
     s.rest = 10
+    s.shock = 0
     s.hp = Math.min(100, s.hp + 30)
     s.emit('clear')
   } else if (s.pending && s.mobs.length < 12 && (s.spawnIn -= dt) <= 0) {
     spawn(s)
-    s.spawnIn = Math.max(0.65, 2.55 - 0.21 * s.round)
+    s.spawnIn = Math.max(0.65, 2.23 - 0.2 * s.round)
   }
+  if (s.effects.freeze) return
   if ((s.route -= dt) <= 0) {
     routes(s)
     s.route = 0.19
@@ -462,23 +623,24 @@ export function tick(s, dt) {
       range = dist(s.p, m),
       distance = dist(m, goal)
     m.angle = Math.atan2(goal.x - m.x, goal.z - m.z)
+    if (m.boss && range < 10 && clear(s, m, s.p, 0) && (m.call -= dt) <= 0) {
+      m.call = m.hp < m.maxHp / 2 ? 4.2 : 6.2
+      s.warning = { ...s.p, radius: 2.15, left: 1.85 }
+      s.emit('whistle', m)
+    }
     m.attack = Math.max(0, m.attack - dt)
     if (range < 1.22 && clear(s, m, s.p, 0)) {
       if (!m.attack) {
         m.attack = 1.65
         s.emit('snarl', m)
       }
-      if (m.attack <= 1.08 && m.attack + dt > 1.08 && !s.hurt) {
-        s.hp = Math.max(0, s.hp - (m.heavy ? 41 : 24))
-        s.hurt = 0.66
-        s.emit('hurt', m)
-        if (!s.hp) {
-          s.mode = 'lost'
-          return
-        }
+      if (m.attack <= 1.08 && m.attack + dt > 1.08) {
+        hurt(s, m.heavy ? 41 : 24, m)
+        if (s.mode === 'lost') return
       }
     } else if (distance > 0.01 && m.attack <= 1.08) {
-      const step = Math.min(distance, m.speed * dt)
+      const closing = (!s.pending && s.mobs.length === 1 && range > 7) || (m.boss && m.hp < m.maxHp / 2)
+      const step = Math.min(distance, m.speed * dt * (closing ? 1.65 : 1))
       move(s, m, Math.sin(m.angle) * step, Math.cos(m.angle) * step, 0.3)
       const previous = m.stride
       m.stride += step * 4.6
