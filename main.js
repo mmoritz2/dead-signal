@@ -1,0 +1,686 @@
+import * as T from './assets/three.module.min.js'
+import { $, pad, prefs, show, save } from './menu.js'
+import { audio, sound } from './audio.js'
+import { station } from './station.js'
+import { atlas, texture, V, mesh, group } from './geometry.js'
+import { infected, emitter } from './actors.js'
+import * as G from './survival.js'
+
+const canvas = $('world'),
+  scene = new T.Scene(),
+  rig = group(scene),
+  cam = new T.PerspectiveCamera(72, 1, 0.035, 75)
+rig.add(cam)
+let renderer, s, session, stage, crowd, device, torch, flash, bolt, shock, panels, aimDot, vrMask
+let yaw = 0,
+  pitch = 0,
+  trigger = false,
+  looking = false,
+  turnReady = true,
+  last = 0,
+  shown = '',
+  vx = 0,
+  vz = 0,
+  walking = false
+const keys = new Set(),
+  hands = {},
+  forward = V(),
+  eye = V(),
+  ray = V(),
+  origin = V(),
+  up = V(0, 1, 0)
+const playing = () => s?.mode === 'playing'
+function resize() {
+  if (!renderer || session) return
+  cam.aspect = innerWidth / innerHeight
+  cam.updateProjectionMatrix()
+  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio))
+  renderer.setSize(innerWidth, innerHeight, false)
+  if (s && !playing()) renderer.render(scene, cam)
+}
+addEventListener('resize', resize)
+function billboard(w, h, width, height) {
+  const map = texture(width, height, () => {})
+  const m = mesh(
+    scene,
+    new T.PlaneGeometry(w, h),
+    new T.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false }),
+  )
+  m.renderOrder = 9
+  return (x, y, z, lines) => {
+    m.visible = !!lines
+    if (!lines) return
+    m.position.set(x, y, z)
+    m.lookAt(eye)
+    const key = lines.join('|')
+    if (key === m.name) return
+    m.name = key
+    const c = map.image.getContext('2d')
+    c.clearRect(0, 0, width, height)
+    c.fillStyle = '#051215ef'
+    c.fillRect(0, 0, width, height)
+    c.fillStyle = '#ed3d25'
+    c.fillRect(0, 0, width, 7)
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    lines.forEach((l, i) => {
+      c.fillStyle = i ? '#f4fcfc' : '#8dfff4'
+      c.font = 'bold ' + Math.floor((height / (lines.length + 1)) * 0.76) + 'px Inter, sans-serif'
+      c.fillText(l, width / 2, (height * (i + 1)) / (lines.length + 1), width * 0.94)
+    })
+    map.needsUpdate = true
+  }
+}
+async function init() {
+  const [mats, outfit, velvet, film] = await Promise.all([
+    atlas('surfaces'),
+    atlas('uniform'),
+    atlas('velvet'),
+    new T.TextureLoader().loadAsync('./assets/reel.webp'),
+    document.fonts.load('24px Anton'),
+  ])
+  renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  renderer.xr.enabled = true
+  renderer.xr.setReferenceSpaceType('local-floor')
+  resize()
+  film.colorSpace = T.SRGBColorSpace
+  stage = station(scene, mats, outfit, velvet, film)
+  crowd = infected(scene, outfit, mats[3])
+  device = emitter(scene, mats, outfit)
+  torch = new T.SpotLight(0xfff1da, 39, 20, 0.36, 0.83, 1.45)
+  flash = new T.PointLight(0x4affee, 0, 3)
+  scene.add(torch, torch.target, flash)
+  bolt = mesh(
+    scene,
+    new T.CylinderGeometry(0.008, 0.004, 1, 6),
+    new T.MeshBasicMaterial({ color: 0x86fff7, transparent: true }),
+  )
+  shock = mesh(
+    scene,
+    new T.TorusGeometry(1, 0.019, 6, 80),
+    new T.MeshBasicMaterial({ color: 0x7cffff, transparent: true }),
+  )
+  shock.rotation.x = Math.PI / 2
+  aimDot = mesh(
+    scene,
+    new T.SphereGeometry(0.012, 8, 6),
+    new T.MeshBasicMaterial({ color: 0x8effff, depthTest: false }),
+  )
+  aimDot.renderOrder = 5
+  panels = [billboard(0.36, 0.14, 640, 234), billboard(1.22, 0.39, 1024, 310)]
+  const mask = texture(256, 256, (c) => {
+    const g = c.createRadialGradient(128, 128, 43, 128, 128, 128)
+    g.addColorStop(0, 'rgba(0,0,0,0)')
+    g.addColorStop(1, 'black')
+    c.fillStyle = g
+    c.fillRect(0, 0, 256, 256)
+  })
+  vrMask = mesh(
+    scene,
+    new T.PlaneGeometry(2.4, 2.4),
+    new T.MeshBasicMaterial({ map: mask, transparent: true, depthTest: false, depthWrite: false }),
+  )
+  vrMask.renderOrder = 7
+  for (let i = 0; i < 2; i++) {
+    const hand = renderer.xr.getController(i)
+    rig.add(hand)
+    hand.addEventListener('connected', (e) => {
+      hands[e.data.handedness] = { hand, source: e.data, buttons: [] }
+    })
+    hand.addEventListener('disconnected', (e) => {
+      delete hands[e.data.handedness]
+    })
+    hand.addEventListener('selectstart', (e) => {
+      if (!s) return
+      if (!playing()) {
+        if (e.data.handedness === 'right') resume()
+        return
+      }
+      if (e.data.handedness === 'left') G.pulse(s)
+      else {
+        trigger = true
+        fire()
+      }
+    })
+    hand.addEventListener('selectend', (e) => {
+      if (e.data.handedness === 'right') trigger = false
+    })
+    hand.addEventListener('squeezestart', (e) => {
+      if (e.data.handedness === 'left') pause()
+      else if (playing()) G.use(s)
+    })
+  }
+  renderer.setAnimationLoop(frame)
+}
+let particles
+function sparks(pos) {
+  if (!particles) {
+    const geo = new T.BufferGeometry()
+    const pts = new Float32Array(60)
+    geo.setAttribute('position', new T.BufferAttribute(pts, 3))
+    particles = new T.Points(
+      geo,
+      new T.PointsMaterial({
+        color: 0xffdc78,
+        size: 0.032,
+        blending: T.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+      }),
+    )
+    particles.frustumCulled = false
+    scene.add(particles)
+  }
+  particles.position.copy(pos)
+  particles.userData.vel = Array.from({ length: 20 }, () =>
+    V(Math.random() - 0.5, Math.random() - 0.23, Math.random() - 0.5).multiplyScalar(4),
+  )
+}
+let building
+const ready = () => (building ??= init())
+function reset() {
+  s = G.create(emit)
+  yaw = pitch = vx = vz = 0
+  trigger = false
+  keys.clear()
+  turnReady = true
+  shown = ''
+  cam.rotation.set(0, 0, 0)
+  cam.position.set(0, session ? 0 : 1.62, 0)
+  rig.rotation.y = 0
+  rig.position.set(s.p.x, 0, s.p.z)
+  bolt.visible = shock.visible = false
+  $('menu').hidden = true
+  $('hud').hidden = !!session
+  audio()
+  sound('round')
+}
+function home() {
+  if (session) {
+    session.end()
+    return
+  }
+  s = null
+  shown = ''
+  audio(false)
+  looking = false
+  canvas.style.cursor = ''
+  $('panel').close()
+  $('hud').hidden = true
+  $('menu').hidden = false
+  $('wound').style.opacity = 0
+  resize()
+}
+function fail(e) {
+  console.error(e)
+  show(
+    'Unable to start',
+    '<p>Check that hardware acceleration and WebGL 2 are available, then reload the page.</p>',
+  )
+}
+$('start').onclick = async () => {
+  try {
+    audio()
+    await ready()
+    reset()
+  } catch (e) {
+    audio(false)
+    fail(e)
+  }
+}
+$('sound').onclick = () => {
+  prefs.sound = !prefs.sound
+  save()
+  if (prefs.sound) {
+    audio()
+    sound('switch')
+  } else audio(false)
+}
+$('vr').onclick = async () => {
+  if (!navigator.xr || !(await navigator.xr.isSessionSupported('immersive-vr').catch(() => false))) {
+    show(
+      'Enter VR',
+      '<p>Open the game over HTTPS in a WebXR headset browser, or connect a PC VR headset and open this local preview in a WebXR browser.</p><p>Use both tracked controllers. Left stick moves, right stick turns, right trigger fires. Press left grip to pause.</p>',
+      [['Play on desktop', () => $('start').click()]],
+    )
+    return
+  }
+  try {
+    audio()
+    const xr = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] })
+    session = xr
+    xr.addEventListener('end', () => {
+      session = null
+      home()
+    })
+    xr.addEventListener('visibilitychange', () => {
+      if (xr.visibilityState !== 'visible' && playing()) pause()
+    })
+    await ready()
+    await renderer.xr.setSession(xr)
+    reset()
+  } catch (e) {
+    if (session) await session.end().catch(() => {})
+    audio(false)
+    show(
+      'VR unavailable',
+      '<p>Could not start a session. Check your headset connection, floor tracking and browser permissions.</p>',
+    )
+  }
+}
+function resume() {
+  if (!s) return
+  if (s.mode !== 'paused') {
+    reset()
+    return
+  }
+  s.mode = 'playing'
+  shown = ''
+  audio()
+}
+function pause() {
+  if (!s) return
+  if (s.mode === 'paused') {
+    $('panel').close()
+    resume()
+  } else if (playing()) {
+    s.mode = 'paused'
+    status()
+  }
+}
+function title() {
+  return { lost: 'Signal lost', escaped: 'Evacuated', paused: 'Paused' }[s.mode]
+}
+function status() {
+  if (s.mode === shown) return
+  shown = s.mode
+  if (playing()) return
+  keys.clear()
+  trigger = false
+  audio(false)
+  if (session) return
+  looking = false
+  canvas.style.cursor = ''
+  $('hud').hidden = true
+  show(
+    title(),
+    '<p>Round ' +
+      pad(s.round) +
+      ' &nbsp; / &nbsp; ' +
+      s.kills +
+      ' kills &nbsp; / &nbsp; ' +
+      Math.floor(s.time) +
+      's survived</p>' +
+      (s.mode === 'paused'
+        ? '<p>Move with WASD. Hold right mouse and drag to look. Left-click to fire. Q turns 180°. E interacts. R recharges. Space triggers a shockwave.</p>'
+        : ''),
+    [
+      [s.mode === 'paused' ? 'Resume' : 'Play again', resume],
+      ['Main menu', home],
+    ],
+    false,
+  )
+}
+addEventListener('keydown', (e) => {
+  if (e.repeat) return
+  if (e.code === 'KeyF') {
+    $('full').click()
+    return
+  }
+  if (!s || session) return
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    e.preventDefault()
+    pause()
+    return
+  }
+  if (!playing()) return
+  keys.add(e.code)
+  if (e.code === 'KeyX') G.swap(s)
+  if (e.code === 'KeyQ') {
+    yaw += Math.PI
+    pitch = 0
+  }
+  if (e.code === 'KeyR') G.reload(s)
+  if (e.code === 'Space') {
+    e.preventDefault()
+    G.pulse(s)
+  }
+  if (e.code === 'KeyE') G.use(s)
+})
+addEventListener('keyup', (e) => keys.delete(e.code))
+addEventListener('blur', () => {
+  if (playing() && !session) pause()
+})
+canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+canvas.addEventListener('pointerdown', (e) => {
+  if (playing() && !session && e.pointerType === 'mouse') canvas.setPointerCapture(e.pointerId)
+})
+canvas.addEventListener('mousedown', (e) => {
+  if (!playing() || session) return
+  if (e.button === 2) {
+    e.preventDefault()
+    looking = true
+    canvas.style.cursor = 'none'
+  }
+  if (e.button === 0) {
+    trigger = true
+    fire()
+  }
+})
+addEventListener('mouseup', (e) => {
+  if (session) return
+  if (e.button === 2) {
+    looking = false
+    canvas.style.cursor = ''
+  }
+  if (e.button === 0) trigger = false
+})
+canvas.addEventListener('pointercancel', () => {
+  if (!session) {
+    looking = trigger = false
+    canvas.style.cursor = ''
+  }
+})
+addEventListener('mousemove', (e) => {
+  if (!playing() || session || !looking) return
+  yaw -= e.movementX * 0.000055 * prefs.sensitivity
+  pitch = T.MathUtils.clamp(pitch - e.movementY * 0.00004 * prefs.sensitivity, -1.42, 1.42)
+})
+function emit(type, p) {
+  if (type === 'teleport') {
+    // Move the tracking origin immediately so the next room-scale delta does not undo the jump.
+    const offset = cam.position.clone().applyAxisAngle(up, yaw)
+    rig.position.set(p.x - offset.x, 0, p.z - offset.z)
+    rig.updateMatrixWorld(true)
+    sound('pulse')
+    return
+  }
+  const delta = p ? V(p.x, 0, p.z).sub(eye) : V()
+  sound(
+    type === 'fire' && s.gun !== 'arc' ? s.gun : type,
+    delta.normalize().dot(V().crossVectors(forward, up)),
+  )
+  if (type === 'fire') {
+    const from = device.root.localToWorld(V(0, 0.006, -0.24)),
+      end = V(p.x, p.y, p.z)
+    sparks(end)
+    bolt.position.lerpVectors(from, end, 0.5)
+    bolt.scale.y = from.distanceTo(end)
+    bolt.quaternion.setFromUnitVectors(up, end.sub(from).normalize())
+  } else if (type === 'pulse') shock.position.set(p.x, 0.54, p.z)
+  if (['fire', 'hurt', 'pulse'].includes(type)) {
+    const pad = hands[type === 'pulse' ? 'left' : 'right']?.source.gamepad
+    pad?.hapticActuators?.[0]?.pulse(type === 'fire' ? 0.32 : 0.8, type === 'fire' ? 48 : 210)
+  }
+}
+function pose() {
+  rig.rotation.y = yaw
+  if (!session) cam.rotation.x = pitch
+  rig.updateMatrixWorld(true)
+  cam.getWorldPosition(eye)
+  cam.getWorldDirection(forward)
+  const h = session && hands.right?.hand
+  if (h?.visible) {
+    h.getWorldPosition(origin)
+    h.getWorldDirection(ray).negate()
+  } else {
+    origin.copy(eye)
+    ray.copy(forward)
+  }
+}
+function fire() {
+  if (playing()) {
+    pose()
+    G.shoot(s, origin, ray)
+  }
+}
+const axis = (v) => (Math.abs(v || 0) < 0.16 ? 0 : v)
+function input() {
+  vx = vz = 0
+  if (session) {
+    const left = hands.left?.source.gamepad,
+      right = hands.right?.source.gamepad
+    vx = axis(left?.axes.at(-2))
+    vz = axis(left?.axes.at(-1))
+    const turn = axis(right?.axes.at(-2))
+    if (Math.abs(turn) < 0.3) turnReady = true
+    if (playing() && Math.abs(turn) > 0.7 && turnReady) {
+      yaw -= (Math.sign(turn) * prefs.snap * Math.PI) / 180
+      turnReady = false
+    }
+    const a = right?.buttons[4]?.pressed
+    if (a && !hands.right.buttons[4] && playing()) G.reload(s)
+    if (hands.right) hands.right.buttons[4] = a
+    const swap = left?.buttons[4]?.pressed
+    if (swap && !hands.left.buttons[4] && playing()) G.swap(s)
+    if (hands.left) hands.left.buttons[4] = swap
+    if (right?.buttons[5]?.pressed && !playing()) session.end()
+  } else {
+    vx = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
+    vz = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'))
+  }
+  walking = !!(vx || vz)
+}
+function step(dt) {
+  if (!playing()) return
+  if (!session) yaw += (Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'))) * dt * 2.6
+  const speed = (dt * 2.95 * prefs.speed) / 100 / Math.max(1, Math.hypot(vx, vz))
+  const theta = session ? Math.atan2(-forward.x, -forward.z) : yaw
+  G.move(
+    s,
+    s.p,
+    (vx * Math.cos(theta) + vz * Math.sin(theta)) * speed,
+    (vz * Math.cos(theta) - vx * Math.sin(theta)) * speed,
+  )
+  const local = cam.position.clone().applyAxisAngle(up, yaw)
+  rig.position.set(s.p.x - local.x, 0, s.p.z - local.z)
+  G.tick(s, dt)
+  if (trigger && !s.fire && !s.reload) fire()
+}
+function draw() {
+  if (!s) return
+  pose()
+  status()
+  if (prefs.best < s.round) {
+    prefs.best = s.round
+    save()
+  }
+  const t = s.time,
+    recoil = Math.max(0, s.blast - 0.07),
+    charge = Math.sin((s.reload / 1.28) * Math.PI)
+  stage(s)
+  crowd(s)
+  const obj = device.root
+  obj.position.copy(origin)
+  if (session && hands.right?.hand.visible) hands.right.hand.getWorldQuaternion(obj.quaternion)
+  else {
+    cam.getWorldQuaternion(obj.quaternion)
+    obj.translateX(0.17)
+    obj.translateY(-0.17 - charge * 0.09 + Math.sin(t * 2) * 0.003)
+    obj.translateZ(-0.385)
+    obj.rotateY(0.16)
+    obj.rotateX(0.106)
+  }
+  const contact = G.trace(s, origin, ray)
+  const tuck = session ? 1 : Math.min(1, Math.max(0.37, contact.length / 0.68))
+  if (!session) obj.position.lerp(eye, 1 - tuck)
+  obj.scale.setScalar(session ? 0.66 : 0.78 * tuck)
+  if (session) obj.translateZ(-0.115)
+  obj.translateZ(recoil * 0.26)
+  obj.rotateX(recoil * 0.74 - charge * 0.85)
+  device.configure(s.gun)
+  const color = G.guns[s.gun].color
+  if (s.reload) device.glow.color.setHex(0xff5022)
+  flash.color.setHex(color)
+  bolt.material.color.setHex(color)
+  torch.intensity = s.dark ? 61 : 39
+  torch.position.copy(eye).addScaledVector(forward, -2.72)
+  torch.target.position.copy(eye).add(forward)
+  flash.position.copy(obj.localToWorld(V(0, 0, -0.32)))
+  flash.intensity = recoil * 6
+  if (particles) {
+    particles.visible = s.blast > 0
+    const elapsed = 0.205 - s.blast
+    const a = particles.geometry.attributes.position
+    particles.userData.vel.forEach((v, i) =>
+      a.setXYZ(i, v.x * elapsed, v.y * elapsed - 6 * elapsed * elapsed, v.z * elapsed),
+    )
+    a.needsUpdate = true
+    particles.material.opacity = s.blast * 4.8
+  }
+  bolt.visible = recoil > 0.045
+  bolt.material.opacity = recoil * 7
+  shock.visible = s.shock > 11.35
+  shock.scale.setScalar(0.1 + (12 - s.shock) * 7.5)
+  shock.material.opacity = (s.shock - 11.35) * 1.45
+  const a = G.nearby(s),
+    msg = s.timer
+      ? s.msg
+      : a
+        ? (a.lock ? '' : session ? 'GRIP  ·  ' : '[E]  ') + a.label
+        : s.rest
+          ? 'Next round in ' + Math.ceil(s.rest)
+          : !session && s.time < 5
+            ? 'Left click • Fire    /    Hold right + drag • Look    /    Q • 180°'
+            : ''
+  const round = 'ROUND ' + pad(s.round),
+    ammo = s.reload ? 'CHARGING' : pad(s.ammo) + ' / ' + s.capacity,
+    wave = s.shock ? 'PULSE ' + Math.ceil(s.shock) + 's' : 'PULSE READY'
+  const remaining = s.pending + s.mobs.length + ' infected • ' + G.room(s.p)
+  aimDot.visible = !!session && playing()
+  vrMask.visible = !!session && (s.hurt > 0 || (prefs.comfort && walking && playing()))
+  if (session) {
+    aimDot.position.copy(origin).addScaledVector(ray, contact.length - 0.02)
+    aimDot.material.color.setHex(contact.target ? 0xff5222 : 0x73ffff)
+    aimDot.scale.setScalar(Math.max(0.6, contact.length * 0.36))
+    vrMask.position.copy(eye).addScaledVector(forward, 0.79)
+    cam.getWorldQuaternion(vrMask.quaternion)
+    vrMask.material.color.setHex(s.hurt ? 0xb91a09 : 0x000000)
+    vrMask.material.opacity = s.hurt || 0.7
+    const wrist = hands.left?.hand,
+      loc = wrist?.visible
+        ? wrist.getWorldPosition(V()).add(V(0, 0.12, 0))
+        : eye
+            .clone()
+            .addScaledVector(forward, 0.7)
+            .add(V(0, -0.23, 0))
+    panels[0](
+      ...loc.toArray(),
+      playing()
+        ? [
+            round + '   ' + s.hp + ' HP   ' + s.scrap + ' SCRAP',
+            G.guns[s.gun].name + '  ' + ammo + '    ' + wave,
+            G.objective(s),
+          ]
+        : null,
+    )
+    const center = eye.clone().addScaledVector(forward, 1.72)
+    panels[1](
+      center.x,
+      center.y - (playing() ? 0.46 : 0),
+      center.z,
+      playing()
+        ? msg
+          ? [msg]
+          : null
+        : [
+            title(),
+            round + '   ' + s.kills + ' KILLS',
+            'Right trigger • ' + (s.mode === 'paused' ? 'Resume' : 'Retry') + '      B • Exit',
+          ],
+    )
+  } else {
+    panels.forEach((p) => p(0, 0, 0, null))
+    $('hud').hidden = !playing()
+    $('wound').style.opacity = s.hurt
+    $('wave').textContent = round
+    $('left').textContent = remaining
+    $('goal').textContent = G.objective(s)
+    $('notice').textContent = msg
+    $('reticle').classList.toggle('hit', s.hit > 0)
+    $('stats').innerHTML = '<b><strong>+</strong> ' + s.hp + '</b> HP<br>' + s.scrap + ' SCRAP'
+    $('charge').innerHTML =
+      G.guns[s.gun].name.toUpperCase() + (s.spare ? '   [X]' : '') + '<br><b>' + ammo + '</b><br>' + wave
+  }
+  renderer.render(scene, cam)
+}
+function update(sec) {
+  if (!s) return
+  if (session) {
+    if (!renderer.xr.isPresenting) return
+    renderer.xr.updateCamera(cam)
+    pose()
+    // Apply physical room-scale travel before rotating around the viewer.
+    G.move(s, s.p, eye.x - s.p.x, eye.z - s.p.z)
+  }
+  input()
+  pose()
+  while (sec > 0) {
+    const dt = Math.min(sec, 1 / 60)
+    step(dt)
+    sec -= dt
+  }
+  draw()
+}
+function frame(now) {
+  if (s && !session && !playing() && shown === s.mode) return
+  const dt = Math.min(0.075, Math.max(0, (now - last) / 1000))
+  last = now
+  update(dt)
+}
+window.advanceTime = (ms) => {
+  update(ms / 1000)
+  last = performance.now()
+}
+window.render_game_to_text = () =>
+  JSON.stringify(
+    !s
+      ? { mode: 'menu', prefs }
+      : {
+          mode: s.mode,
+          xr: !!session,
+          controllers: Object.keys(hands),
+          axes: 'metres +x east, -z north',
+          player: s.p,
+          room: G.room(s.p),
+          gun: s.gun,
+          spare: s.spare,
+          roll: s.roll,
+          ward: s.ward,
+          dark: s.dark,
+          looking,
+          yaw,
+          pitch,
+          eye,
+          ray,
+          origin,
+          round: s.round,
+          rest: s.rest,
+          pending: s.pending,
+          hp: s.hp,
+          kills: s.kills,
+          scrap: s.scrap,
+          ammo: s.ammo,
+          recharge: s.reload,
+          pulse: s.shock,
+          gate: s.gate,
+          power: s.power,
+          boost: s.boost,
+          objective: G.objective(s),
+          interaction: G.nearby(s),
+          stations: G.stations,
+          blocks: s.blocks,
+          infected: s.mobs.map(({ x, z, hp, stun, fast, heavy, attack }) => ({
+            x,
+            z,
+            hp,
+            stun,
+            fast,
+            heavy,
+            attack,
+          })),
+          calls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+        },
+    (k, v) => (typeof v === 'number' ? +v.toFixed(3) : v),
+  )

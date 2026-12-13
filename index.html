@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#050909" />
+    <title>Dead Signal • Ashford Terminal</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="preload" as="image" href="assets/terminal.webp" />
+  </head>
+  <body>
+    <canvas id="world"></canvas>
+    <div id="wound"></div>
+    <div id="hud" hidden>
+      <div class="round"><b id="wave"></b><span id="left"></span></div>
+      <div id="goal"></div>
+      <div id="notice"></div>
+      <div id="reticle"></div>
+      <div id="stats"></div>
+      <div id="charge"></div>
+    </div>
+    <main id="menu">
+      <div id="embers"></div>
+      <nav>
+        <button id="sound" aria-label="Mute audio"></button
+        ><button id="settings" aria-label="Settings" data-icon="gear"></button
+        ><button id="full" aria-label="Toggle fullscreen" data-icon="full"></button>
+      </nav>
+      <section>
+        <div class="tag"><i></i>ZOMBIES <span>/</span> SURVIVAL</div>
+        <h1>DEAD <strong>SIGNAL</strong></h1>
+        <div class="place">
+          <span data-icon="pin"></span>Ashford Terminal <em></em><span data-icon="user"></span>Solo
+        </div>
+        <div class="actions">
+          <button class="primary" id="start">
+            <span data-icon="play"></span>Start Game<span data-icon="next"></span>
+          </button>
+          <button id="vr"><span data-icon="vr"></span>Enter VR<span data-icon="next"></span></button>
+          <button id="help"><span data-icon="pad"></span>Controls</button>
+        </div>
+      </section>
+      <footer>
+        <div><span data-icon="cup"></span>BEST ROUND <b id="best">00</b></div>
+        <div class="radio">
+          <div id="bars"></div>
+          87.6 MHz
+        </div>
+      </footer>
+    </main>
+    <dialog id="panel">
+      <button aria-label="Close" id="close" data-icon="close"></button>
+      <div id="inside"></div>
+    </dialog>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

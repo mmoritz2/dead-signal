@@ -1,0 +1,494 @@
+// All gameplay distances are in metres. North is -Z.
+export const bounds = [-7, 20, -18, 10]
+export const pillars = [-6, 0, 6].flatMap((z) => [-3.75, 3.75].map((x) => [x, z, 0.86, 0.86, 6]))
+export const crates = [
+  [-1.95, -3, 2.3, 1.1, 1.22],
+  [2, 3, 2, 1.1, 1.22],
+  [-3, -14, 2, 1.2, 1.6],
+  [3, -14, 2, 1.2, 1.6],
+]
+// East wing opens off the platform. The relay and ward form the two ends of a loop.
+export const partitions = [
+  [7.2, -16.75, 0.4, 2.5, 6],
+  [7.2, -5, 0.4, 15, 6],
+  [7.2, 7.75, 0.4, 4.5, 6],
+  [10.95, 0, 7.5, 0.42, 5],
+  [18.65, 0, 2.7, 0.42, 5],
+  [8.6, -10, 2.8, 0.42, 5],
+  [16.4, -10, 7.2, 0.42, 5],
+]
+export const seats = [
+  [12, 2.75],
+  [12, 7.25],
+  [14.5, 2.75],
+  [14.5, 7.25],
+]
+export const beds = [
+  [10, -3],
+  [10, -7],
+  [17.8, -6],
+]
+export const boxes = { cache: [-2.15, 1.8], vault: [10.6, -14.9] }
+export const walls = [
+  ...pillars,
+  ...crates,
+  [-4.5, -10, 5, 0.65, 6],
+  [4.5, -10, 5, 0.65, 6],
+  ...partitions,
+  ...seats.map(([x, z]) => [x, z, 0.76, 2.44, 1.12]),
+  ...beds.map(([x, z]) => [x, z, 2.1, 1, 1]),
+  ...Object.values(boxes).map(([x, z]) => [x, z, 1.7, 0.8, 0.94]),
+  [18.95, 5, 2, 8, 0.38],
+  [15.7, -14, 1.4, 1, 1.96],
+]
+export const gate = [0, -10, 4, 0.5, 4]
+const wardDoor = [16, 0, 2.65, 0.45, 4],
+  shortcut = [7.2, -14, 0.45, 3, 4]
+export const stations = {
+  gate: [0, -9.4, 'Open gate', 300],
+  ward: [16, 0.4, 'Open Ward 6', 250],
+  power: [0, -17.4, 'Restore power', 0],
+  boost: [-6.5, -3, 'Amplify damage', 450],
+  med: [6.5, -3, 'Restore health', 150],
+  exit: [-6.5, 6, 'Board train', 0],
+  cache: [...boxes.cache, 'Mystery box', 200],
+  vault: [...boxes.vault, 'Mystery box', 200],
+  wallBuy: [13, 9.6, 'Buy Wraith', 300],
+  portal: [19.25, -14, 'Return to platform', 0],
+}
+export const guns = {
+  arc: { name: 'Arc pistol', capacity: 12, delay: 0.205, dmg: 52, bonus: 125, color: 0x59fff5 },
+  wraith: { name: 'Wraith', capacity: 32, delay: 0.088, dmg: 46, bonus: 98, color: 0xef5231 },
+  tempest: { name: 'Tempest', capacity: 7, delay: 0.55, dmg: 185, bonus: 290, color: 0xf9ad35 },
+  phantom: { name: 'Phantom', capacity: 16, delay: 0.24, dmg: 88, bonus: 172, color: 0xb484ff },
+}
+export const room = (p) =>
+  p.x < 7.2
+    ? p.z < -10
+      ? 'North Relay'
+      : 'Platform 04'
+    : p.z > 0
+      ? 'Grand Cinema'
+      : p.z > -10
+        ? 'Ward 6'
+        : 'Projection'
+function syncDoors(s) {
+  s.blocks = [
+    ...walls,
+    ...(s.gate ? [] : [gate]),
+    ...(s.ward ? [] : [wardDoor]),
+    ...(s.power ? [] : [shortcut]),
+  ]
+  nav(s)
+  s.route = 0
+}
+function equip(s, id) {
+  s.gun = id
+  s.capacity = guns[id].capacity + (s.boost ? 6 : 0)
+  s.ammo = s.capacity
+  s.reload = 0
+  message(s, guns[id].name + ' equipped', 2)
+}
+export function swap(s) {
+  if (!s.spare || s.mode !== 'playing') return
+  const prev = s.gun,
+    ammo = s.ammo
+  equip(s, s.spare)
+  s.ammo = s.savedAmmo
+  s.savedAmmo = ammo
+  s.spare = prev
+  if (!s.ammo) reload(s)
+  s.emit('switch')
+}
+function acquire(s, id) {
+  if (s.gun !== id) {
+    s.spare = s.gun
+    s.savedAmmo = s.ammo
+  }
+  equip(s, id)
+}
+const spawns = [
+  [0, -9.1],
+  [-5.6, -9],
+  [5.6, -9],
+  [6.6, 1],
+  [-6.6, 1],
+  [0, 9.5],
+  [6, 9],
+  [-6, 9],
+  [5, -17],
+  [-5, -17],
+]
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
+export const vec = (x, z) => ({ x, z })
+// Slab intersection shared by path finding and occlusion.
+function intersection(p, dx, dz, [x, z, w, d], margin) {
+  const a = (x - w / 2 - margin - p.x) / (dx || 1e-9),
+    b = (x + w / 2 + margin - p.x) / (dx || 1e-9)
+  const c = (z - d / 2 - margin - p.z) / (dz || 1e-9),
+    e = (z + d / 2 + margin - p.z) / (dz || 1e-9)
+  const entry = Math.max(0, Math.min(a, b), Math.min(c, e))
+  return entry <= Math.min(Math.max(a, b), Math.max(c, e)) ? entry : Infinity
+}
+function clear(s, a, b, r = 0.293) {
+  return !s.blocks.some((w) => intersection(a, b.x - a.x, b.z - a.z, w, r) < 1)
+}
+function nav(s) {
+  const nodes = []
+  for (const [x, z, w, d] of s.blocks)
+    for (const a of [-1, 1])
+      for (const b of [-1, 1]) {
+        const p = vec(x + a * (w / 2 + 0.39), z + b * (d / 2 + 0.39))
+        if (p.x > -6.7 && p.x < 19.7 && p.z > -17.7 && p.z < 9.7 && clear(s, p, p)) nodes.push(p)
+      }
+  for (const p of nodes) p.links = nodes.filter((q) => p !== q && clear(s, p, q))
+  s.nodes = nodes
+}
+function routes(s) {
+  let todo = [...s.nodes]
+  for (const n of todo) n.cost = clear(s, n, s.p) ? dist(n, s.p) : Infinity
+  while (todo.length) {
+    todo.sort((a, b) => b.cost - a.cost)
+    const n = todo.pop()
+    if (!isFinite(n.cost)) break
+    for (const q of n.links) q.cost = Math.min(q.cost, n.cost + dist(q, n))
+  }
+  for (const m of s.mobs) {
+    m.next = null
+    if (clear(s, m, s.p)) continue
+    let best = Infinity
+    for (const n of s.nodes) {
+      const cost = dist(m, n) + n.cost
+      if (cost < best && clear(s, m, n) && dist(m, n) > 0.045) {
+        m.next = n
+        best = cost
+      }
+    }
+  }
+}
+export function move(s, p, dx, dz, r = 0.32) {
+  p.x = clamp(p.x + dx, -7 + r, 20 - r)
+  p.z = clamp(p.z + dz, -18 + r, 10 - r)
+  for (const [x, z, w, d] of s.blocks) {
+    const ox = w / 2 + r - Math.abs(p.x - x),
+      oz = d / 2 + r - Math.abs(p.z - z)
+    if (ox > 0 && oz > 0) {
+      if (ox < oz) p.x = x + Math.sign(p.x - x || 1) * (w / 2 + r)
+      else p.z = z + Math.sign(p.z - z || 1) * (d / 2 + r)
+    }
+  }
+}
+export function create(emit = () => {}) {
+  const s = {
+    mode: 'playing',
+    p: vec(0, 6),
+    hp: 100,
+    round: 1,
+    time: 0,
+    kills: 0,
+    scrap: 0,
+    ammo: 12,
+    capacity: 12,
+    gate: false,
+    power: false,
+    boost: false,
+    blocks: [],
+    ward: false,
+    gun: 'arc',
+    spare: null,
+    savedAmmo: 0,
+    roll: null,
+    warp: 0,
+    dark: 0,
+    scare: 9,
+    blast: 0,
+    mobs: [],
+    dead: [],
+    id: 0,
+    pending: 5,
+    spawnIn: 1,
+    rest: 0,
+    reload: 0,
+    fire: 0,
+    shock: 0,
+    hurt: 0,
+    hit: 0,
+    msg: '',
+    timer: 0,
+    route: 0,
+    emit,
+  }
+  syncDoors(s)
+  spawn(s)
+  return s
+}
+function spawn(s) {
+  const i = s.id++,
+    options = spawns.slice(0, s.gate ? 10 : 8)
+  if (s.round > 1 || s.p.x > 7.5) options.push([9, 9], [17, 1.3])
+  if (s.ward || s.power) options.push([19, -8], [14, -17])
+  let [x, z] = options[i < 3 ? i : (i * 7 + s.round * 3) % options.length]
+  for (const [nx, nz] of options) {
+    if (dist(s.p, { x, z }) > 5 && !s.mobs.some((m) => dist(m, { x, z }) < 1.5)) break
+    x = nx
+    z = nz
+  }
+  const heavy = s.round >= 3 && i % 5 === 0,
+    fast = !heavy && s.round >= 2 && i % 3 === 1
+  const scale = heavy ? 1.15 : fast ? 0.94 : 1
+  s.mobs.push({
+    id: i,
+    x,
+    z,
+    scale,
+    heavy,
+    fast,
+    hp: (heavy ? 270 : 100) + 15 * (s.round - 1),
+    speed: Math.min(2.2, 0.83 + s.round * 0.12 + (i % 3) * 0.08) * (fast ? 1.64 : heavy ? 0.78 : 1),
+    stride: i,
+    angle: Math.atan2(s.p.x - x, s.p.z - z),
+    stun: 0,
+    attack: 0,
+    flash: 0,
+  })
+  s.pending--
+  s.route = 0
+  s.emit('groan', { x, z })
+}
+export function objective(s) {
+  return !s.gate
+    ? 'Open north gate · 300 scrap'
+    : !s.power
+      ? 'Restore power · north relay'
+      : s.round < 4
+        ? 'Survive through round 03'
+        : 'Board train · west platform'
+}
+export function nearby(s) {
+  for (const [key, [x, z, label, cost]] of Object.entries(stations)) {
+    if (s[key] || dist(s.p, { x, z }) > 2.15) continue
+    if (key === 'wallBuy' && s.gun === 'wraith') continue
+    if (key === 'portal' && s.warp) continue
+    let lock = ''
+    if (boxes[key] && s.roll) lock = 'Drawing…'
+    if (key === 'portal' && !s.power) lock = 'Restore power first'
+    if (key === 'exit' && (!s.power || s.round < 4)) lock = 'Requires power + 3 cleared rounds'
+    if (key === 'boost' && !s.power) lock = 'Restore power first'
+    if (key === 'med' && s.hp === 100) lock = 'Full health'
+    return { key, label: lock || label + (cost ? ' · ' + cost + ' scrap' : ''), cost, lock }
+  }
+}
+function message(s, msg, t = 1.6) {
+  s.msg = msg
+  s.timer = t
+}
+export function use(s) {
+  const a = nearby(s)
+  if (!a || a.lock) return
+  if (s.scrap < a.cost) return message(s, 'Need ' + (a.cost - s.scrap) + ' more scrap')
+  s.scrap -= a.cost
+  if (a.key === 'gate') {
+    s.gate = true
+    syncDoors(s)
+    message(s, 'North gate open')
+  }
+  if (a.key === 'ward') {
+    s.ward = true
+    syncDoors(s)
+    message(s, 'Ward 6 open')
+    s.scare = 0.15
+  }
+  if (boxes[a.key]) {
+    const choices = ['wraith', 'tempest', 'phantom'].filter((k) => k !== s.gun)
+    s.roll = { key: a.key, id: choices[Math.floor(Math.random() * choices.length)], left: 1.7 }
+    s.emit('draw')
+    return
+  }
+  if (a.key === 'wallBuy') acquire(s, 'wraith')
+  if (a.key === 'portal') {
+    s.p = vec(0, 6)
+    s.warp = 12
+    s.route = 0
+    s.emit('teleport', s.p)
+    for (const m of s.mobs) if (dist(s.p, m) < 4) m.stun = 2
+    message(s, 'Back on platform 04')
+  }
+  if (a.key === 'power') {
+    s.power = true
+    syncDoors(s)
+    message(s, 'Power restored • projection shortcut open')
+  }
+  if (a.key === 'med') {
+    s.hp = 100
+    message(s, 'Health restored')
+  }
+  if (a.key === 'boost') {
+    s.boost = true
+    s.capacity += 6
+    s.ammo = s.capacity
+    s.reload = 0
+    message(s, 'Double damage • cell expanded')
+  }
+  if (a.key === 'exit') s.mode = 'escaped'
+  s.emit(a.key === 'exit' ? 'escape' : 'switch')
+}
+export function reload(s) {
+  if (s.ammo < s.capacity && !s.reload) {
+    s.reload = 1.28
+    s.emit('reload')
+  }
+}
+function damage(s, m, value) {
+  m.hp -= value
+  m.flash = 0.12
+  s.hit = 0.13
+  if (m.hp <= 0) {
+    s.kills++
+    s.scrap += m.heavy ? 180 : 100
+    s.mobs.splice(s.mobs.indexOf(m), 1)
+    m.down = 0
+    s.dead.push(m)
+    s.emit('kill', m)
+  } else s.emit('hit', m)
+}
+export function pulse(s) {
+  if (s.shock > 0) return
+  s.shock = 12
+  s.emit('pulse', s.p)
+  for (const m of [...s.mobs])
+    if (dist(s.p, m) < 4.8 && clear(s, s.p, m, 0)) {
+      m.stun = 2.7
+      m.attack = 0
+      damage(s, m, 70)
+    }
+}
+export function trace(s, o, d) {
+  let length = Math.min(
+      40,
+      (d.x > 0 ? 20 - o.x : -7 - o.x) / (d.x || -1e-9),
+      (d.z > 0 ? 10 - o.z : -18 - o.z) / (d.z || -1e-9),
+      (d.y > 0 ? 7 - o.y : -o.y) / (d.y || -1e-9),
+    ),
+    target,
+    critical
+  for (const w of s.blocks) {
+    const t = intersection(o, d.x, d.z, w, 0)
+    if (t < length && o.y + t * d.y <= w[4]) length = t
+  }
+  for (const m of s.mobs) {
+    const dx = m.x - o.x,
+      dz = m.z - o.z,
+      t = (dx * d.x + dz * d.z) / (d.x * d.x + d.z * d.z || 1)
+    if (t <= 0 || t > length) continue
+    const y = (o.y + d.y * t) / m.scale,
+      offset = Math.hypot(dx - d.x * t, dz - d.z * t) / m.scale
+    if (y >= 0.02 && y <= 1.91 && offset < (y > 1.46 ? 0.24 : 0.33)) {
+      target = m
+      critical = y > 1.46
+      length = t
+    }
+  }
+  return { length: Math.max(0.05, length), target, critical }
+}
+export function shoot(s, o, d) {
+  if (s.fire > 0 || s.reload || !s.ammo) return
+  const spec = guns[s.gun]
+  s.fire = spec.delay
+  s.blast = 0.205
+  s.ammo--
+  if (!s.ammo) reload(s)
+  const { length, target, critical } = trace(s, o, d)
+  s.emit('fire', { x: o.x + d.x * length, y: o.y + d.y * length, z: o.z + d.z * length })
+  if (target) {
+    const k = s.boost ? 2 : 1
+    damage(s, target, k * (critical ? spec.bonus : spec.dmg))
+    if (s.gun === 'tempest' || s.gun === 'phantom') {
+      for (const n of [...s.mobs]) {
+        if (dist(target, n) < (s.gun === 'tempest' ? 2.6 : 3.6) && clear(s, target, n, 0)) {
+          damage(s, n, k * (s.gun === 'tempest' ? 100 : 42))
+          if (s.gun === 'phantom') n.stun = 0.85
+        }
+      }
+    }
+  }
+}
+export function tick(s, dt) {
+  if (s.mode !== 'playing') return
+  s.time += dt
+  for (const k of ['fire', 'blast', 'dark', 'warp', 'shock', 'hit', 'hurt', 'timer'])
+    s[k] = Math.max(0, s[k] - dt)
+  if (s.roll && (s.roll.left -= dt) <= 0) {
+    acquire(s, s.roll.id)
+    s.roll = null
+    s.emit('reward')
+  }
+  if ((s.scare -= dt) <= 0) {
+    s.dark = s.power ? 1.55 : 3.2
+    s.scare = 19 + Math.random() * 13
+    s.emit('dread', s.mobs[0] || s.p)
+  }
+  if (s.reload) {
+    s.reload = Math.max(0, s.reload - dt)
+    if (!s.reload) s.ammo = s.capacity
+  }
+  for (const m of s.dead) m.down += dt
+  s.dead = s.dead.filter((m) => m.down < 1.8)
+  if (s.rest) {
+    s.rest = Math.max(0, s.rest - dt)
+    if (!s.rest) {
+      s.pending = 4 + s.round * 2
+      s.spawnIn = 0
+      s.emit('round')
+    }
+  } else if (s.pending === 0 && !s.mobs.length) {
+    s.round++
+    s.rest = 10
+    s.hp = Math.min(100, s.hp + 30)
+    s.emit('clear')
+  } else if (s.pending && s.mobs.length < 12 && (s.spawnIn -= dt) <= 0) {
+    spawn(s)
+    s.spawnIn = Math.max(0.65, 2.55 - 0.21 * s.round)
+  }
+  if ((s.route -= dt) <= 0) {
+    routes(s)
+    s.route = 0.19
+  }
+  for (const m of s.mobs) {
+    m.stun = Math.max(0, m.stun - dt)
+    m.flash = Math.max(0, m.flash - dt)
+    if (m.stun) continue
+    const goal = m.next || s.p,
+      range = dist(s.p, m),
+      distance = dist(m, goal)
+    m.angle = Math.atan2(goal.x - m.x, goal.z - m.z)
+    m.attack = Math.max(0, m.attack - dt)
+    if (range < 1.22 && clear(s, m, s.p, 0)) {
+      if (!m.attack) {
+        m.attack = 1.65
+        s.emit('snarl', m)
+      }
+      if (m.attack <= 1.08 && m.attack + dt > 1.08 && !s.hurt) {
+        s.hp = Math.max(0, s.hp - (m.heavy ? 41 : 24))
+        s.hurt = 0.66
+        s.emit('hurt', m)
+        if (!s.hp) {
+          s.mode = 'lost'
+          return
+        }
+      }
+    } else if (distance > 0.01 && m.attack <= 1.08) {
+      const step = Math.min(distance, m.speed * dt)
+      move(s, m, Math.sin(m.angle) * step, Math.cos(m.angle) * step, 0.3)
+      const previous = m.stride
+      m.stride += step * 4.6
+      if (range < 5 && Math.floor(previous / Math.PI) !== Math.floor(m.stride / Math.PI)) s.emit('step', m)
+    }
+    for (const n of [...s.mobs, s.p])
+      if (n !== m) {
+        const r = dist(m, n),
+          push = Math.min(dt * 2, (n === s.p ? 0.81 : 0.64) - r)
+        if (push > 0 && r > 0) move(s, m, ((m.x - n.x) * push) / r, ((m.z - n.z) * push) / r, 0.3)
+      }
+  }
+}
