@@ -1,6 +1,7 @@
 import { encounters } from './encounters.js'
 import * as T from './assets/three.module.min.js'
 import { $, pad, prefs, show, save } from './menu.js'
+import { audioState } from './soundscape.js'
 import { audio, sound, tension } from './audio.js'
 import { station } from './station.js'
 import { atlas, texture, V, mesh, group } from './geometry.js'
@@ -416,17 +417,21 @@ function emit(type, p) {
     sound('pulse')
     return
   }
-  const delta = p ? V(p.x, 0, p.z).sub(eye) : V()
+  const delta = p ? V(p.x - eye.x, 0, p.z - eye.z) : V()
   sound(
     type === 'fire' && s.gun !== 'arc' ? s.gun : type,
     delta.normalize().dot(V().crossVectors(forward, up)),
+    p,
   )
   if (type === 'fire') {
     sparks(V(p.x, p.y, p.z))
   } else if (type === 'pulse') shock.position.set(p.x, 0.54, p.z)
-  if (['fire', 'hurt', 'pulse', 'pickup', 'film', 'whistle'].includes(type)) {
+  if (['fire', 'hurt', 'pulse', 'pickup', 'film', 'whistle', 'draw', 'reward', 'claim'].includes(type)) {
     const pad = hands[type === 'pulse' ? 'left' : 'right']?.source.gamepad
-    pad?.hapticActuators?.[0]?.pulse(type === 'fire' ? 0.32 : 0.8, type === 'fire' ? 48 : 210)
+    pad?.hapticActuators?.[0]?.pulse(
+      type === 'fire' ? 0.32 : ['draw', 'reward', 'claim'].includes(type) ? 0.37 : 0.8,
+      type === 'fire' ? 48 : 135,
+    )
   }
 }
 function pose() {
@@ -502,6 +507,7 @@ function step(dt) {
   )
   const local = cam.position.clone().applyAxisAngle(up, yaw)
   rig.position.set(s.p.x - local.x, 0, s.p.z - local.z)
+  Object.assign(s.view, { x: forward.x, y: forward.y, z: forward.z })
   G.tick(s, dt)
   if (trigger && !s.fire && !s.reload) fire()
 }
@@ -517,8 +523,8 @@ function draw() {
   const t = s.time,
     recoil = Math.max(0, s.blast - 0.07),
     charge = Math.sin((s.reload / 1.28) * Math.PI)
-  tension(s, forward)
-  stage(s, cam)
+  tension(s, forward, eye)
+  stage(s, cam, device.root)
   crowd(s, eye)
   actionFX(s, eye)
   const obj = device.root
@@ -593,19 +599,27 @@ function draw() {
         (Math.abs(angle) > 2.5 ? 'Behind' : angle > 0.4 ? 'Right' : angle < -0.4 ? 'Left' : 'Ahead')
       : ''
   const vrHint = session ? held.hint(s) : ''
+  const ghostSide =
+    s.haunt && ((s.haunt.z - s.p.z) * forward.x - (s.haunt.x - s.p.x) * forward.z > 0 ? 'Right' : 'Left')
   const msg = danger
     ? 'Move out of the red circle!'
-    : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
-      ? vrHint
-      : s.timer
-        ? s.msg
-        : a
-          ? (a.lock ? '' : session ? 'GRIP  ·  ' : '[E]  ') + a.label
-          : vrHint ||
-            locate ||
-            (!session && s.time < 5 && !s.kills
-              ? 'Left click • Fire    /    Hold right + drag • Look    /    Q • 180°'
-              : '')
+    : a && G.boxes[a.key] && s.roll && (s.ammo || !session)
+      ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
+      : s.haunt && (s.ammo || !session)
+        ? (s.haunt.focus > 0
+            ? 'Hold your gaze  •  ' + Math.floor(s.haunt.focus * 100) + '%'
+            : 'Face the ghost  •  ' + ghostSide) + '   /   +100 scrap'
+        : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
+          ? vrHint
+          : s.timer
+            ? s.msg
+            : a && (!G.boxes[a.key] || s.time >= 5 || s.draws)
+              ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
+              : vrHint ||
+                locate ||
+                (!session && s.time < 5 && !s.kills
+                  ? 'Left click • Fire  /  Right drag • Look  /  Q • 180°'
+                  : '')
   const round = 'ROUND ' + pad(s.round),
     ammo = s.effects.surge ? '∞' : s.reload ? 'RELOADING' : pad(s.ammo) + ' / ' + s.capacity,
     wave = s.shock ? 'PULSE ' + Math.ceil(s.shock) + 's' : 'PULSE READY'
@@ -694,6 +708,7 @@ function draw() {
       $('rush').dataset.key = restInfo
       $('rush').innerHTML = restInfo
     }
+    $('notice').classList.toggle('intro',msg.startsWith('Left click'))
     $('notice').textContent = msg
     $('reticle').classList.toggle('hit', s.hit > 0)
     $('stats').innerHTML = '<b><strong>+</strong> ' + s.hp + '</b> HP<br>' + s.scrap + ' SCRAP'
@@ -745,7 +760,10 @@ window.render_game_to_text = () =>
           room: G.room(s.p),
           gun: s.gun,
           spare: s.spare,
+          audio: audioState(),
           roll: s.roll,
+          draws: s.draws,
+          haunt: s.haunt,
           ward: s.ward,
           dark: s.dark,
           looking,

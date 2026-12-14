@@ -383,11 +383,11 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
     }),
   )
   scene.add(dust)
-  return (s, camera) => {
+  return (s, camera, hand) => {
     mist.forEach((cloud, i) => (cloud.position.x = 4.5 * Math.sin(s.time * 0.18 + i * 2.6)))
     dust.position.y = (-s.time * 0.21) % 1
     door.visible = !s.gate
-    wing(s)
+    wing(s, camera, hand)
     extension(s, camera)
     const night = s.dark > 0
     lamps.value = night ? 0.045 : 1

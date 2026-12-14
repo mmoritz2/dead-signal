@@ -1,0 +1,254 @@
+import { cues } from './cues.js'
+import { room } from './survival.js'
+
+let mix
+export const audioState = () => mix?.state() || { loaded: false }
+export function createMix(ctx, out) {
+  const bus = ctx.createGain(),
+    ambience = ctx.createGain(),
+    reflections = ctx.createConvolver(),
+    wet = ctx.createGain()
+  const limiter = ctx.createDynamicsCompressor()
+  limiter.threshold.value = -12
+  limiter.knee.value = 10
+  limiter.ratio.value = 9
+  limiter.attack.value = 0.002
+  limiter.release.value = 0.19
+  bus.connect(limiter).connect(out)
+  ambience.connect(bus)
+  const impulse = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.6), ctx.sampleRate)
+  for (let side = 0; side < 2; side++) {
+    const data = impulse.getChannelData(side)
+    let prev = 0
+    for (let i = 0; i < data.length; i++) {
+      const t = i / ctx.sampleRate
+      prev = prev * 0.57 + (Math.random() - 0.5) * 0.43
+      data[i] = t < 0.021 ? 0 : prev * Math.exp(-5 * t)
+    }
+    for (const t of [0.031, 0.053, 0.097, 0.139]) data[Math.floor((t + 0.005 * side) * ctx.sampleRate)] = 1
+  }
+  reflections.buffer = impulse
+  bus.connect(reflections).connect(wet).connect(limiter)
+  wet.gain.value = 0.24
+
+  const tracked = new Set(),
+    previous = {},
+    counts = {}
+  let bank,
+    serial = 0,
+    session,
+    beat = 0,
+    nextBeat = 0,
+    nextRail = 0,
+    nextMoan = 0,
+    nextCreak = 0
+  let walking = 0,
+    foot = 0,
+    x = 0,
+    z = 0,
+    lastStep = -1,
+    lastHit = -1
+  const ready = fetch(new URL('./assets/ashford.mp3', import.meta.url))
+    .then((r) => {
+      if (!r.ok) throw Error(r.status)
+      return r.arrayBuffer()
+    })
+    .then((bytes) => ctx.decodeAudioData(bytes))
+    .then((b) => {
+      bank = b
+    })
+    .catch(() => console.warn('Sample bank unavailable. Using synthesized cues.'))
+
+  function clip(key, gain = 1, point = null, speed = 1, delay = 0, pan = 0) {
+    if (!bank) return false
+    const list = cues[key]
+    let index = Math.floor(Math.random() * list.length)
+    if (index === previous[key]) index = (index + 1) % list.length
+    previous[key] = index
+    const [start, duration] = list[index],
+      src = ctx.createBufferSource(),
+      amp = ctx.createGain()
+    src.buffer = bank
+    src.playbackRate.value = speed
+    amp.gain.value = gain
+    src.connect(amp)
+    let node
+    if (point && tracked.size < 16) {
+      node = ctx.createPanner()
+      node.panningModel = tracked.size < 5 && key !== 'step' ? 'HRTF' : 'equalpower'
+      node.distanceModel = 'inverse'
+      node.refDistance = 2.3
+      node.rolloffFactor = 0.5
+      node.positionX.value = point.x
+      node.positionZ.value = point.z
+      node.positionY.value = key === 'step' ? 0.14 : 1.5
+      const link = { node, point }
+      tracked.add(link)
+      src.onended = () => tracked.delete(link)
+    } else {
+      node = ctx.createStereoPanner()
+      node.pan.value = pan
+    }
+    amp.connect(node).connect(bus)
+    src.start(ctx.currentTime + delay, start, duration)
+    counts[key] = (counts[key] || 0) + 1
+    return true
+  }
+  const vary = () => 0.91 + Math.random() * 0.18
+  function play(key, p) {
+    if (!bank) return false
+    const now = ctx.currentTime
+    switch (key) {
+      case 'draw':
+        clip('lock', 0.47, p, 0.81)
+        clip('lock', 0.38, p, 1.12, 0.092)
+        clip('hinge', 0.36, p, 1.19, 0.15)
+        clip('rush', 0.31, p, 1.68, 0.13)
+        serial = 0
+        return true
+      case 'tick':
+        clip('bell', 0.19, p, [0.5, 0.595, 0.749, 0.891, 1, 1.189, 1.498, 1.782][serial++ % 8])
+        clip('lock', 0.13, p, 2.1)
+        return true
+      case 'reward':
+        for (const [i, f] of [1, 1.5, 2, 2.38].entries()) clip('bell', 0.24, p, f, i * 0.076)
+        return true
+      case 'claim':
+        return clip('rush', 0.39, null, 2.6)
+      case 'slam':
+        return clip('lock', 0.53, p, 0.67)
+      case 'veil':
+        clip('lock', 0.41, null, 0.56)
+        clip('veil', 0.54, p, vary())
+        clip('breath', 0.24, p, 0.74, 0.64)
+        return true
+      case 'whisper':
+        clip('snarl', 0.51, p, 0.76)
+        return clip('breath', 0.34, null, 1.53)
+      case 'banish':
+        clip('rush', 0.36, null, 2)
+        clip('bell', 0.33, null, 1.5, 0.18)
+        return clip('bell', 0.25, null, 0.75, 0.32)
+      case 'groan':
+        return clip('groan', 0.56, p, vary())
+      case 'snarl':
+        return clip('snarl', 0.65, p, p?.heavy ? 0.76 : vary())
+      case 'step':
+        if (now - lastStep < 0.074) return true
+        lastStep = now
+        return clip('step', p?.heavy ? 0.49 : 0.34, p, p?.heavy ? 0.78 : vary())
+      case 'hit':
+      case 'kill':
+        if (now - lastHit < 0.04) return true
+        lastHit = now
+        clip('thud', 0.41, p, vary())
+        if (key === 'kill') clip('fall', 0.43, p, vary(), 0.047)
+        return true
+      case 'hurt':
+        clip('thud', 0.4, null, 0.74)
+        return false
+      case 'impact':
+        clip('lock', 0.41, p, 0.49)
+        return false
+      case 'knock':
+        for (const t of [0, 0.18, 0.67]) clip('lock', 0.52, p, 0.72 + Math.random() * 0.12, t)
+        return true
+      case 'conductor':
+        clip('rail', 0.42, p, 0.88)
+        return false
+      case 'fire':
+      case 'wraith':
+      case 'tempest':
+      case 'phantom':
+      case 'volt':
+      case 'rime':
+      case 'siphon':
+        return clip(key, key === 'wraith' ? 0.46 : 0.56, null, 0.95 + Math.random() * 0.1)
+      default:
+        return false
+    }
+  }
+  function update(s, dir, eye) {
+    const t = s.time,
+      listener = ctx.listener
+    if (s !== session) {
+      nextBeat = 0
+      nextRail = 1.4
+      nextMoan = 3.6
+      nextCreak = 6
+      session = s
+      walking = foot = beat = 0
+      x = s.p.x
+      z = s.p.z
+    }
+    // HRTF follows world positions (including moving enemies) as the view turns.
+    const flat = Math.hypot(dir.x, dir.z) || 1
+    if (listener.positionX) {
+      listener.positionX.value = eye.x
+      listener.positionZ.value = eye.z
+      listener.positionY.value = eye.y
+      listener.forwardX.value = dir.x / flat
+      listener.forwardZ.value = dir.z / flat
+    } else {
+      listener.setPosition(eye.x, eye.y, eye.z)
+      listener.setOrientation(dir.x / flat, 0, dir.z / flat, 0, 1, 0)
+    }
+    for (const { point, node } of tracked) {
+      node.positionX.value = point.x
+      node.positionZ.value = point.z
+    }
+    const dist = Math.hypot(s.p.x - x, s.p.z - z)
+    x = s.p.x
+    z = s.p.z
+    if (dist < 1.5) walking += dist
+    if (walking > 0.99) {
+      walking = 0
+      clip('step', 0.115, null, 1.25 * vary(), 0, foot++ % 2 ? 0.24 : -0.24)
+    }
+    if (t < nextBeat) return
+    const hall = ['Platform 04', 'Ticket Hall', 'Grand Cinema'].includes(room(s.p))
+    wet.gain.setTargetAtTime(s.dark ? 0.49 : hall ? 0.31 : 0.16, ctx.currentTime, 0.25)
+    let closest,
+      range = Infinity
+    for (const m of s.mobs) {
+      const d = Math.hypot(m.x - x, m.z - z)
+      if (d < range) {
+        range = d
+        closest = m
+      }
+    }
+    const danger = Math.max(0, 1 - range / 7),
+      urgent = s.hp < 40 || s.dark
+    ambience.gain.setTargetAtTime(s.dark ? 0.16 : s.roll ? 0.42 : 0.87, ctx.currentTime, 0.18)
+    nextBeat = t + 0.83 - 0.29 * danger - (urgent ? 0.13 : 0)
+    if (bank && t >= nextRail && !s.roll && !s.dark) {
+      clip('rail', hall ? 0.21 : 0.12, null, vary(), 0, Math.random() - 0.5)
+      nextRail = t + 14 + Math.random() * 16
+    }
+    if (t > nextCreak && !s.roll && !s.dark) {
+      clip('hinge', 0.153, null, 0.39 + Math.random() * 0.31, 0, Math.random() < 0.5 ? -0.8 : 0.8)
+      nextCreak = t + 8 + Math.random() * 8
+    }
+    if (s.effects.freeze || s.rest) return
+    if (closest && range < 8 && t >= nextMoan) {
+      clip(range < 3 ? 'snarl' : 'groan', 0.39, closest, closest.heavy ? 0.72 : vary())
+      nextMoan = t + 2.7 + Math.random() * 2.1
+    }
+    if (danger > 0.39 || urgent) {
+      const level = 0.065 + danger * 0.119 + (urgent ? 0.085 : 0)
+      clip('heart', level)
+      clip('heart', level * 0.68, null, 1.15, 0.142)
+      if (beat % 5 === 0) clip('breath', level * 0.7, null, 0.91 + danger * 0.3)
+    }
+    beat++
+  }
+  mix = {
+    bus,
+    ambience,
+    play,
+    update,
+    ready,
+    state: () => ({ loaded: !!bank, voices: tracked.size, counts }),
+  }
+  return mix
+}

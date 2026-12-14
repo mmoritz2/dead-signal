@@ -278,6 +278,9 @@ export function create(emit = () => {}, random = Math.random) {
     spare: null,
     savedAmmo: 0,
     roll: null,
+    draws: 0,
+    haunt: null,
+    view: { x: 0, y: 0, z: -1 },
     warp: 0,
     dark: 0,
     scare: 9,
@@ -383,9 +386,34 @@ export function objective(s) {
         ? 'Survive through round 03'
         : 'Board train · west platform'
 }
+export const drawTime = 2.6,
+  collectTime = 0.64
+const boxPosition = (key) => ({ x: boxes[key][0], z: boxes[key][1] })
+export function boxInReach(s, key) {
+  const distance = dist(s.p, boxPosition(key))
+  const welcome = key === 'cache' && !s.draws && s.p.z >= 2 && s.p.z < 8
+  return distance <= (s.roll?.key === key ? 5.3 : welcome ? 5.2 : 2.58)
+}
 export function nearby(s) {
   for (const [key, [x, z, label, cost]] of Object.entries(stations)) {
-    if (s[key] || dist(s.p, { x, z }) > 2.15) continue
+    const range = dist(s.p, { x, z })
+    if (boxes[key]) {
+      // A first free pull from the spawn lane, then normal proximity at either chest.
+      const active = s.roll?.key === key
+      if (!boxInReach(s, key)) continue
+      const fee = s.draws ? cost : 0
+      if (s.roll) {
+        const ready = active && s.roll.phase === 'ready'
+        const msg = ready
+          ? 'Take ' + guns[s.roll.id].name
+          : s.roll.phase === 'collect'
+            ? 'Collecting…'
+            : 'Drawing…'
+        return { key, label: msg, lock: ready ? '' : msg, cost: 0 }
+      }
+      return { key, label: 'Mystery Box · ' + (fee ? fee + ' scrap' : 'Free draw'), cost: fee, lock: '' }
+    }
+    if (s[key] || range > 2.15) continue
     if (key === 'wallBuy' && s.gun === 'wraith') continue
     if ((key === 'voltRack' && s.gun === 'volt') || (key === 'rimeRack' && s.gun === 'rime')) continue
     if (key === 'foundry' && s.gun === 'siphon') continue
@@ -393,7 +421,6 @@ export function nearby(s) {
     let lock = ''
     if (key === 'foundry' && s.fuses.length < 2) lock = 'Siphon locked • ' + s.fuses.length + '/2 fuses'
     if ((key.endsWith('Rack') || key === 'foundry' || key === 'wallBuy') && s.roll) lock = 'Drawing…'
-    if (boxes[key] && s.roll) lock = 'Drawing…'
     if (key === 'portal' && !s.power) lock = 'Restore power first'
     if (key === 'exit' && (!s.power || s.round < 4)) lock = 'Requires power + 3 cleared rounds'
     if (key === 'boost' && !s.power) lock = 'Restore power first'
@@ -406,8 +433,10 @@ function message(s, msg, t = 1.6) {
   s.timer = t
 }
 export function use(s) {
+  if (s.mode !== 'playing') return
   const a = nearby(s)
   if (!a || a.lock) return
+  if (boxes[a.key] && s.roll) return collectPrize(s)
   if (s.scrap < a.cost) return message(s, 'Need ' + (a.cost - s.scrap) + ' more scrap')
   s.scrap -= a.cost
   if (a.key === 'gate') {
@@ -423,8 +452,19 @@ export function use(s) {
   }
   if (boxes[a.key]) {
     const choices = prizes.filter((k) => k !== s.gun && k !== s.spare)
-    s.roll = { key: a.key, id: choices[Math.floor(s.random() * choices.length)], left: 1.7 }
-    s.emit('draw')
+    if (s.haunt) {
+      s.haunt = null
+      s.dark = 0
+    }
+    s.draws++
+    s.roll = {
+      key: a.key,
+      id: choices[Math.floor(s.random() * choices.length)],
+      phase: 'opening',
+      age: 0,
+      index: 0,
+    }
+    s.emit('draw', boxPosition(a.key))
     return
   }
   if (a.key === 'wallBuy') acquire(s, 'wraith')
@@ -726,6 +766,86 @@ export function shoot(s, o, d) {
     }
   }
 }
+// The simulation owns the prize and the cue timing, even if the player walks away.
+export const clicks = [0.58, 0.75, 0.93, 1.13, 1.36, 1.62, 1.92, 2.26, drawTime]
+function collectPrize(s) {
+  const r = s.roll
+  if (r.phase !== 'ready') return
+  r.phase = 'collect'
+  r.age = 0
+  s.emit('claim', boxPosition(r.key))
+}
+function tickBox(s, dt) {
+  const r = s.roll
+  if (!r) return
+  r.age += dt
+  if (r.phase === 'opening') {
+    while (r.index < clicks.length && r.age >= clicks[r.index]) {
+      r.index++
+      if (r.index < clicks.length) s.emit('tick', boxPosition(r.key))
+    }
+    if (r.age >= drawTime) {
+      r.phase = 'ready'
+      r.age = 0
+      s.emit('reward', boxPosition(r.key))
+    }
+  } else if (r.phase === 'ready') {
+    if (r.age >= 1.8) collectPrize(s)
+  } else if (r.age >= collectTime) {
+    acquire(s, r.id)
+    s.emit('slam', boxPosition(r.key))
+    s.roll = null
+  }
+}
+function startHaunt(s) {
+  const theta = Math.atan2(s.view.x, -s.view.z)
+  for (const r of [4.8, 3.1, 2.3]) {
+    for (const offset of [s.random() < 0.5 ? 0.58 : -0.58, 0, -0.83, 0.83, 1.7, -1.7, Math.PI]) {
+      const x = s.p.x + Math.sin(theta + offset) * r,
+        z = s.p.z - Math.cos(theta + offset) * r
+      if (x < -6.6 || x > 19.6 || z < -17.5 || z > 20.5 || !clear(s, s.p, { x, z }, 0.19)) continue
+      s.dark = s.power ? 3.8 : 5.4
+      s.haunt = { x, z, focus: 0, age: 0, lunged: false }
+      s.emit('veil', s.haunt)
+      return
+    }
+  }
+}
+function tickHaunt(s, dt) {
+  const h = s.haunt
+  h.age += dt
+  if (!s.dark || s.rest) {
+    s.haunt = null
+    s.dark = 0
+    return
+  }
+  const dx = h.x - s.p.x,
+    dz = h.z - s.p.z,
+    r = Math.hypot(dx, dz) || 0.001
+  const watching = (dx * s.view.x + dz * s.view.z) / r > 0.956 && clear(s, s.p, h, 0)
+  h.focus = Math.min(1, Math.max(0, h.focus + (watching ? 1.04 : -0.66) * dt))
+  if (h.focus >= 1) {
+    s.scrap += 100
+    s.score += 250
+    s.effects.freeze = Math.max(s.effects.freeze, 4)
+    s.warning = null
+    s.banish = { x: h.x, z: h.z, start: s.time }
+    s.emit('banish', h)
+    message(s, 'Banished  +100 scrap  •  Time stop', 2)
+    s.dark = 0
+    s.haunt = null
+    return
+  }
+  if (!watching && r > 1.65 && clear(s, s.p, h, 0.12)) {
+    const d = Math.min(r - 1.65, dt * (s.dark < 1.6 ? 3.7 : 1.04))
+    h.x -= (dx * d) / r
+    h.z -= (dz * d) / r
+  }
+  if (!h.lunged && (s.dark < 1.5 || r < 2.15)) {
+    h.lunged = true
+    s.emit('whisper', h)
+  }
+}
 export function tick(s, dt) {
   if (s.mode !== 'playing') return
   s.time += dt
@@ -748,16 +868,13 @@ export function tick(s, dt) {
   }
   for (const k of ['fire', 'blast', 'dark', 'warp', 'shock', 'hit', 'hurt', 'timer'])
     s[k] = Math.max(0, s[k] - dt)
-  if (s.roll && (s.roll.left -= dt) <= 0) {
-    acquire(s, s.roll.id)
-    s.roll = null
-    s.emit('reward')
+  tickBox(s, dt)
+  if (!s.roll && !s.rest && !s.effects.freeze && (s.scare -= dt) <= 0) {
+    s.scare = 21 + s.random() * 12
+    startHaunt(s)
   }
-  if ((s.scare -= dt) <= 0) {
-    s.dark = s.power ? 1.55 : 3.2
-    s.scare = 19 + s.random() * 13
-    s.emit('dread', s.mobs[0] || s.p)
-  }
+  if (s.haunt) tickHaunt(s, dt)
+  if (s.banish && s.time - s.banish.start > 0.83) s.banish = null
   if (s.reload) {
     s.reload = Math.max(0, s.reload - dt)
     if (!s.reload) {

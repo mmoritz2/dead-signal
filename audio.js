@@ -1,5 +1,6 @@
 import { prefs } from './menu.js'
-let ctx, out, noise, wind
+import { createMix } from './soundscape.js'
+let ctx, out, noise, wind, mix
 export function audio(on = true) {
   if (!window.AudioContext) return
   if (!ctx) {
@@ -7,11 +8,12 @@ export function audio(on = true) {
     out = ctx.createGain()
     out.gain.value = 0
     out.connect(ctx.destination)
+    mix = createMix(ctx, out)
     noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)
     const data = noise.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     wind = ctx.createGain()
-    wind.connect(out)
+    wind.gain.value = 0.48
     const hum = ctx.createBufferSource()
     hum.buffer = noise
     hum.loop = true
@@ -19,6 +21,7 @@ export function audio(on = true) {
     filter.type = 'lowpass'
     filter.frequency.value = 370
     hum.connect(filter).connect(wind)
+    wind.connect(mix.ambience)
     hum.start()
     for (const f of [43, 44.3, 65]) {
       const osc = ctx.createOscillator(),
@@ -30,14 +33,14 @@ export function audio(on = true) {
     }
   }
   if (on) ctx.resume()
-  out.gain.setTargetAtTime(on && prefs.sound ? 0.63 : 0, ctx.currentTime, 0.035)
+  out.gain.setTargetAtTime(on && prefs.sound ? (0.74 * prefs.volume) / 100 : 0, ctx.currentTime, 0.035)
 }
 function voice(freq, end, duration, level, pan = 0, delay = 0, type = 'sine') {
   const start = ctx.currentTime + delay,
     g = ctx.createGain(),
     p = ctx.createStereoPanner()
   p.pan.value = Math.max(-1, Math.min(1, pan))
-  g.connect(p).connect(out)
+  g.connect(p).connect(mix.bus)
   g.gain.setValueAtTime(0.0001, start)
   g.gain.linearRampToValueAtTime(level, start + 0.012)
   g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
@@ -72,7 +75,7 @@ function rasp(angry, pan) {
     gain = ctx.createGain()
   const pitch = (angry ? 68 : 41) + Math.random() * 26
   position.pan.value = Math.max(-1, Math.min(1, pan))
-  gain.connect(position).connect(out)
+  gain.connect(position).connect(mix.bus)
   throat.type = 'sawtooth'
   breath.buffer = noise
   const air = ctx.createGain()
@@ -103,8 +106,9 @@ function rasp(angry, pan) {
     source.stop(start + duration)
   }
 }
-export function sound(key, pan = 0) {
+export function sound(key, pan = 0, point = null) {
   if (!ctx || !prefs.sound) return
+  if (mix.play(key, point)) return
   const hiss = (f, e, t, v) => voice(f, e, t, v, pan, 0, 'noise')
   switch (key) {
     case 'conductor':
@@ -130,10 +134,17 @@ export function sound(key, pan = 0) {
         voice(f, f, 0.42, 0.115, pan, j * 0.082, 'triangle')
       if (key === 'victory') voice(196, 98, 2.45, 0.3)
       break
+    case 'veil':
+    case 'whisper':
     case 'dread':
       hiss(1100, 65, 2.4, 0.5)
       for (const hz of [68, 73, 138]) voice(hz * 1.5, hz * 0.49, 2.65, 0.125, pan, 0.01, 'triangle')
       for (let i = 0; i < 3; i++) voice(1480 - i * 100, 212, 1.5, 0.17, -pan, 0.4 + i * 0.32, 'noise')
+      break
+    case 'claim':
+    case 'slam':
+    case 'banish':
+      voice(352, 176, 0.45, 0.19, pan)
       break
     case 'draw':
       for (let i = 0; i < 8; i++) voice(260 + i * 37, 300 + i * 38, 0.26, 0.12, 0, i * 0.17, 'triangle')
@@ -252,8 +263,9 @@ export function sound(key, pan = 0) {
 let run,
   nextBeat = 0,
   beat = 0
-export function tension(s, front) {
+export function tension(s, front, eye) {
   if (!ctx || !prefs.sound || s.mode !== 'playing') return
+  mix.update(s, front, eye)
   if (s !== run) {
     run = s
     nextBeat = 0
@@ -272,26 +284,13 @@ export function tension(s, front) {
   const boss = s.mobs.some((m) => m.boss),
     pressure = Math.max(0, 1 - range / 8)
   nextBeat = s.time + (boss ? 0.33 : 0.55) - pressure * 0.103
-  if (s.rest || s.effects.freeze || !nearest) return
+  if (s.rest || s.effects.freeze || !nearest || s.dark || s.roll) return
   const pattern = [55, 55, 82.41, 55, 58.27, 55, 73.42, 51.91]
   const f = pattern[beat % 8]
   if (pressure || boss || beat % 2 === 0) {
     voice(f * 1.2, f, 0.45, 0.043 + 0.073 * pressure, 0, 0, 'triangle')
     voice(151, 46, 0.22, 0.041 + 0.09 * pressure)
     if (boss || pressure > 0.38) voice(880, 264, 0.22, 0.055, 0, 0.14, 'noise')
-  }
-  if (s.hp <= 35 && beat % 2 === 0) {
-    voice(88, 36, 0.31, 0.19)
-    voice(76, 39, 0.24, 0.14, 0, 0.19)
-  }
-  if (range < 4.8 && beat % 3 === 0) {
-    const dx = nearest.x - s.p.x,
-      dz = nearest.z - s.p.z
-    if (dx * front.x + dz * front.z < 0) {
-      const pan = (-dx * front.z + dz * front.x) / (range || 1)
-      voice(184, 48, 0.74, 0.22, pan, 0, 'triangle')
-      voice(1220, 183, 0.54, 0.32, pan, 0, 'noise')
-    }
   }
   beat++
 }

@@ -1,6 +1,7 @@
 import * as T from './assets/three.module.min.js'
 import { Batch, group, mesh, neon, lit, texture } from './geometry.js'
-import { boxes, partitions, seats, beds, prizes } from './survival.js'
+import { partitions, seats, beds } from './survival.js'
+import { mystery } from './mystery.js'
 import { emitter } from './arsenal.js'
 
 export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, shaft, dark }) {
@@ -239,38 +240,11 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
     d.box(bulbs, 0xff3b14, x, 2.67, z, w * 0.78, 0.055, 0.43, angle)
     d.build(parent)
   }
-  const cases = []
-  const stamp = neon(
-    texture(512, 128, (c, w, h) => {
-      c.fillStyle = '#130d0c'
-      c.fillRect(0, 0, w, h)
-      c.textAlign = 'center'
-      c.font = '78px Anton'
-      c.fillStyle = '#ffde85'
-      c.fillText('?   MYSTERY   ?', w / 2, 94)
-    }),
-  )
-  for (const [key, [x, z]] of Object.entries(boxes)) {
-    shade(x, z, 4, 2.5)
-    box(wood, W, x, 0.38, z, 1.69, 0.74, 0.79, 0, 0.85)
-    for (const a of [-1, 1]) {
-      box(iron, W, x + a * 0.71, 0.4, z, 0.135, 0.78, 0.85, 0, 0.52)
-      box(stamp, W, x, 0.43, z + a * 0.415, 1.24, 0.33, 0.02)
-    }
-    box(bulbs, 0xffb740, x, 0.769, z, 1.67, 0.04, 0.77)
-    const lid = group(scene, x, 0.8, z - 0.4),
-      d = new Batch()
-    d.box(wood, W, 0, 0.088, 0.4, 1.71, 0.176, 0.82, 0, 1)
-    for (const a of [-1, 1]) d.box(solid, gold, a * 0.71, 0.1, 0.4, 0.132, 0.205, 0.85)
-    d.build(lid)
-    const flare = halo(x, 1, z, 2.6, 0xffb435, 0.5)
-    const prize = emitter(scene, maps, outfit, false)
-    cases.push({ key, lid, flare, prize, x, z })
-  }
+  const updateBoxes = mystery(scene, maps, outfit, wood, halo, shade)
   b.build(scene)
   const apparition = haunt(scene, velvet[0], maps[3], film)
   const lamp = point(15.6, 2.98, 5, 0xff7231, 58, 11)
-  return (s) => {
+  return (s, camera, hand) => {
     const t = s.time
     apparition(s)
     shutter.visible = !s.ward
@@ -291,19 +265,7 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
       lamp.color.setHex(hall ? 0xffac5b : cold ? 0x49dfff : 0xff4415)
       lamp.intensity = s.dark ? 6 : 76
     }
-    for (const { key, lid, flare, prize, x, z } of cases) {
-      const roll = s.roll?.key === key ? s.roll : null
-      const rise = roll ? Math.min(1, (1.7 - roll.left) * 4, roll.left * 5) : 0
-      lid.rotation.x = -rise * 1.75
-      flare.material.opacity = 0.36 + 0.09 * Math.cos(t * 2) + rise * 0.65
-      prize.root.visible = !!roll
-      if (roll) {
-        prize.configure(roll.left < 0.65 ? roll.id : prizes[Math.floor(t * 9) % prizes.length])
-        prize.root.position.set(x, 0.8 + 0.65 * rise, z)
-        prize.root.scale.setScalar(rise * 1.6)
-        prize.root.rotation.y = H + roll.left * 2.4
-      }
-    }
+    updateBoxes(s, camera, hand)
   }
 }
 
@@ -388,27 +350,54 @@ function haunt(scene, cloth, skin, film) {
     }
   }
   b.build(head)
+  const ash = new T.BufferGeometry(),
+    seeds = []
+  for (let i = 0; i < 144; i++)
+    seeds.push([Math.random() * Math.PI * 2, 0.3 + Math.random() * 1.45, Math.random()])
+  const ashPos = new T.BufferAttribute(new Float32Array(seeds.length * 3), 3)
+  ash.setAttribute('position', ashPos)
+  const motes = new T.Points(
+    ash,
+    new T.PointsMaterial({
+      size: 0.03,
+      color: 0xbfffff,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  motes.frustumCulled = false
+  scene.add(motes)
   return (s) => {
-    ghost.visible = s.dark > 0
+    motes.visible = !!s.banish
+    if (s.banish) {
+      const u = (s.time - s.banish.start) / 0.83
+      motes.position.set(s.banish.x, 0, s.banish.z)
+      motes.material.opacity = 1 - u * u
+      seeds.forEach(([angle, height, k], i) => {
+        const a = angle + u * 2,
+          r = 0.12 + Math.sqrt(u) * (0.25 + k)
+        ashPos.setXYZ(i, r * Math.cos(a), height + u * (1.6 - k) - u * u * 0.4, r * Math.sin(a))
+      })
+      ashPos.needsUpdate = true
+    }
+
+    const h = s.haunt
+    ghost.visible = !!h && s.dark > 0
     if (!ghost.visible) return
-    const { x, z } = s.p
-    const [gx, gz] =
-      z > 10
-        ? x < 2
-          ? [0, 14]
-          : x > 11
-            ? [16.8, 16]
-            : [7.5, 17]
-        : x > 7.2
-          ? z > 0
-            ? [16, 3.5]
-            : z > -10
-              ? [13, -5]
-              : [14, -14]
-          : [0, z < -10 ? -15 : -2]
-    ghost.visible = Math.hypot(x - gx, z - gz) > 1.45
-    ghost.position.set(gx, 0.06 * Math.sin(s.time * 3), gz)
+    const { x, z } = s.p,
+      { x: gx, z: gz } = h
+    ghost.visible = Math.hypot(x - gx, z - gz) > 1.08
+    const tremor = Math.pow(h.focus, 3)
+    const appear = T.MathUtils.smoothstep(h.age, 0, 0.34)
+    ghost.position.set(
+      gx + tremor * 0.042 * Math.sin(s.time * 64),
+      -0.23 * (1 - appear) + 0.052 * Math.sin(s.time * 3),
+      gz,
+    )
+    ghost.scale.set(1 - tremor * 0.29, appear * (1 + tremor * 0.14), 1)
+    head.rotation.x = -0.38 + 0.43 * appear + 0.11 * Math.sin(h.age * 4)
     ghost.rotation.y = Math.atan2(x - gx, z - gz)
-    head.rotation.z = 0.43 * Math.sin(s.time * 2)
+    head.rotation.z = 0.46 * Math.sin(h.age * 2.3) + tremor * 0.18 * Math.sin(s.time * 55)
   }
 }

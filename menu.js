@@ -55,7 +55,16 @@ for (let i = 0; i < 16500; i++) {
       ctx.fillRect(x + Math.random() * 5, y + Math.random() * 3, Math.random() * 2, 1)
 }
 $('menu').style.setProperty('--wear', 'url(' + c.toDataURL() + ')')
-export const prefs = { high: 0, best: 0, sound: true, speed: 100, sensitivity: 100, snap: 30, comfort: true }
+export const prefs = {
+  high: 0,
+  best: 0,
+  sound: true,
+  volume: 85,
+  speed: 100,
+  sensitivity: 100,
+  snap: 30,
+  comfort: true,
+}
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem('deadSignal')))
 } catch {}
@@ -110,29 +119,29 @@ $('help').onclick = () =>
       row('Assist / Swap / Use', 'A / X / Right grip') +
       row('Call next round early', 'Y') +
       row('Pause / Resume', 'B / Right trigger') +
-      '<p>Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Mystery boxes cost 200 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
+      '<p>Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Open the gold Mystery Box ahead on your left with E or right grip. Your first draw is free. Later draws cost 200 scrap. Face the ghost in a blackout for a time stop and 100 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
   )
 $('settings').onclick = () => {
   show(
     'Settings',
-    ['sensitivity', 'speed', 'snap', 'comfort', 'sound']
+    ['sensitivity', 'speed', 'snap', 'volume', 'comfort', 'sound']
       .map((key, i) => {
         const value = prefs[key],
-          name = ['Mouse sensitivity', 'Move speed', 'Snap turn', 'VR comfort vignette', 'Sound'][i]
+          name = ['Mouse sensitivity', 'Move speed', 'Snap turn', 'Volume', 'VR comfort vignette', 'Sound'][i]
         return (
           '<label class="row">' +
           name +
           ' <output></output><input id="opt-' +
           key +
           '" ' +
-          (i > 2
+          (i > 3
             ? 'type="checkbox" ' + (value ? 'checked' : '')
             : 'type="range" min="' +
-              [25, 50, 15][i] +
+              [25, 50, 15, 0][i] +
               '" max="' +
-              [200, 130, 60][i] +
+              [200, 130, 60, 100][i] +
               '" step="' +
-              [5, 5, 15][i] +
+              [5, 5, 15, 5][i] +
               '" value="' +
               value +
               '"') +

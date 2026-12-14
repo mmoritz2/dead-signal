@@ -403,6 +403,9 @@ body:has(#menu[hidden]) #world {
   text-align: center;
   line-height: 1.4;
 }
+#notice.intro {
+  top: 83%;
+}
 #notice:empty {
   display: none;
 }
