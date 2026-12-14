@@ -113,7 +113,67 @@ export function encounters(scene) {
     blending: T.AdditiveBlending,
   })
   const flash = mesh(hazard, new T.CylinderGeometry(0.44, 0.14, 5, 16), boltMaterial, 0, 2.5, 0)
+  const trailGeometry = new T.BufferGeometry()
+  const points = new T.BufferAttribute(new Float32Array(3 * 3 * 2 * 12), 3)
+  trailGeometry.setAttribute('position', points)
+  const arcs = new T.LineSegments(
+    trailGeometry,
+    new T.LineBasicMaterial({ color: 0xcaff51, transparent: true, blending: T.AdditiveBlending }),
+  )
+  arcs.frustumCulled = false
+  scene.add(arcs)
+  const fragments = new T.InstancedMesh(
+    new T.OctahedronGeometry(0.038),
+    new T.MeshBasicMaterial({ color: 0x94e6ff }),
+    36,
+  )
+  fragments.frustumCulled = false
+  scene.add(fragments)
+  const piece = new T.Object3D()
   return (s, eye) => {
+    arcs.visible = s.arcTime > 0 && s.arcs.length > 1
+    if (arcs.visible) {
+      let j = 0
+      for (let i = 1; i < s.arcs.length; i++) {
+        const a = s.arcs[i - 1],
+          b = s.arcs[i]
+        for (let k = 0; k <= 12; k++) {
+          const f = k / 12
+          const jitter = Math.sin(f * Math.PI) * 0.14
+          const x = a.x + (b.x - a.x) * f + jitter * Math.sin(k * 17 + s.time * 85)
+          const y = 1.28 + jitter * Math.cos(k * 29 + s.time * 64)
+          const z = a.z + (b.z - a.z) * f + jitter * Math.sin(k * 5 + s.time * 78)
+          points.setXYZ(j++, x, y, z)
+          if (k && k < 12) points.setXYZ(j++, x, y, z)
+        }
+      }
+      points.needsUpdate = true
+      trailGeometry.setDrawRange(0, j)
+      arcs.material.opacity = Math.min(1, s.arcTime * 13)
+    }
+    const burst = s.shards || s.drain
+    fragments.visible = !!burst
+    if (burst) {
+      const drain = burst === s.drain
+      const f = 1 - burst.left / (drain ? 0.45 : 0.42)
+      fragments.material.color.setHex(drain ? 0xff3567 : 0x94e6ff)
+      for (let i = 0; i < 36; i++) {
+        const a = i * 2.4 + f * 5
+        const r = drain ? 0.36 * (1 - f) : f * (0.4 + (i % 7) * 0.16)
+        const t = drain ? f * 0.89 : 0
+        piece.position.set(
+          burst.x + (eye.x - burst.x) * t + Math.cos(a) * r,
+          drain ? 1.23 + (eye.y - 1.36) * t + 0.2 * Math.sin(a) : 1.4 + Math.sin(i) * f - 1.2 * f * f,
+          burst.z + (eye.z - burst.z) * t + Math.sin(a) * r,
+        )
+        piece.scale.setScalar(1 - f)
+        piece.scale.y *= drain ? 1 : 3
+        piece.rotation.set(a, i * 3, f * 6)
+        piece.updateMatrix()
+        fragments.setMatrixAt(i, piece.matrix)
+      }
+      fragments.instanceMatrix.needsUpdate = true
+    }
     const count = {}
     function item(type, { x, z, left = 20 }) {
       const index = count[type] || 0

@@ -1,4 +1,5 @@
 import { cinema } from './cinema.js'
+import { south } from './south.js'
 import * as T from './assets/three.module.min.js'
 import { Batch, V, texture, neon, lit, group, mesh, gradient } from './geometry.js'
 import { pillars, crates, stations } from './survival.js'
@@ -45,7 +46,7 @@ function wetStone(paving, water) {
   }
   return light
 }
-export function station(scene, maps, outfit, velvet, film, rain) {
+export function station(scene, maps, outfit, velvet, film, rain, annex) {
   const [tile, iron, paving, stone] = maps.map((t) => lit(t))
   const b = new Batch(),
     box = b.box.bind(b),
@@ -147,7 +148,7 @@ export function station(scene, maps, outfit, velvet, film, rain) {
     )
   }
   // Enclosing walls and a vaulted glass roof.
-  for (const z of [-18.1, 10.1]) {
+  for (const z of [-18.1]) {
     box(tile, white, 0, 3, z, 14.2, 6, 0.2, 0, 2.5)
     box(iron, white, 0, 7.5, z, 14, 3, 0.25, 0, 3)
     box(iron, white, 0, 1, z, 14, 2, 0.3, 0, 2)
@@ -317,7 +318,8 @@ export function station(scene, maps, outfit, velvet, film, rain) {
     d.box(solid, i % 2 ? 0xe6a844 : black, (i - 6.5) * 0.267, 0.28, -9.64, 0.22, 0.46, 0.025, 0, 0, -0.32)
   d.build(door)
   sign('NORTH  ↑  RELAY', 0, 4.37, -9.5, 3.62, 0.64)
-  sign('SOUTH   /   04', 0, 3.9, 9.76, 4, 0.8, pi)
+  sign('TICKET HALL   /   VOLT', 0, 3.9, 9.74, 4, 0.8, pi)
+  box(iron, white, 0, 7, 10, 14, 4, 0.35, 0, 2)
   for (const [key, [x, z]] of Object.entries(stations)) {
     if (!['power', 'exit', 'boost', 'med'].includes(key)) continue
     const angle = key === 'power' ? 0 : x < 0 ? H : -H,
@@ -356,6 +358,7 @@ export function station(scene, maps, outfit, velvet, film, rain) {
   b.add(neon(face), white, new T.CircleGeometry(0.65, 48), 0, 4.3, -4.08)
   cyl(solid, black, 0, 5.7, -4.2, 0.04, 2.1)
   sign('ASHFORD   •   TERMINAL', 0, 3.19, -4.17, 4.25, 0.64, 0, '#e3f2dc')
+  const extension = south(scene, maps, outfit, velvet, annex, { halo, sign, dark })
   const wing = cinema(scene, maps, outfit, velvet, film, { point, halo, sign, shaft, dark })
   b.build(scene)
   const mist = []
@@ -380,11 +383,12 @@ export function station(scene, maps, outfit, velvet, film, rain) {
     }),
   )
   scene.add(dust)
-  return (s) => {
+  return (s, camera) => {
     mist.forEach((cloud, i) => (cloud.position.x = 4.5 * Math.sin(s.time * 0.18 + i * 2.6)))
     dust.position.y = (-s.time * 0.21) % 1
     door.visible = !s.gate
     wing(s)
+    extension(s, camera)
     const night = s.dark > 0
     lamps.value = night ? 0.045 : 1
     passenger.color.setHex(night ? 0x714939 : 0xffffff)

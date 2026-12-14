@@ -107,7 +107,7 @@ $('help').onclick = () =>
       row('Recharge / Swap / Use', 'A / X / Right grip') +
       row('Call next round early', 'Y') +
       row('Pause / Resume', 'Left grip') +
-      '<p>Walk through glowing pickups for temporary powers. Collect reels in the cinema, ward and projection room for an extra life. Chain three kills to recharge your shockwave. The gold mystery box costs 200 scrap. Enter the cinema to the right of the starting platform to find a wall gun and the door to Ward 6.</p>',
+      '<p>Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Mystery boxes cost 200 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
   )
 $('settings').onclick = () => {
   show(

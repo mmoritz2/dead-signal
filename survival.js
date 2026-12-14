@@ -1,5 +1,23 @@
 // All gameplay distances are in metres. North is -Z.
-export const bounds = [-7, 20, -18, 10]
+export const bounds = [-7, 20, -18, 21]
+// The south passage connects the platform to the back of the auditorium.
+export const southWalls = [
+  [-4.25, 10, 5.5, 0.38, 5],
+  [8, 10, 13, 0.38, 5],
+  [18.75, 10, 2.5, 0.38, 5],
+  [2, 10.75, 0.38, 1.5, 5],
+  [2, 17.75, 0.38, 6.5, 5],
+  [11, 13.25, 0.38, 6.5, 5],
+  [11, 20.25, 0.38, 1.5, 5],
+]
+export const boilers = [
+  [5.45, 15.95],
+  [8.5, 13.4],
+]
+export const fuses = [
+  { x: -3, z: 19, room: 'Ticket Hall' },
+  { x: 18, z: 12.6, room: 'Cold Storage' },
+]
 export const pillars = [-6, 0, 6].flatMap((z) => [-3.75, 3.75].map((x) => [x, z, 0.86, 0.86, 6]))
 export const crates = [
   [-1.95, -3, 2.3, 1.1, 1.22],
@@ -30,6 +48,12 @@ export const beds = [
 ]
 export const boxes = { cache: [-2.15, 1.8], vault: [10.6, -14.9] }
 export const walls = [
+  ...southWalls,
+  ...boilers.map(([x, z]) => [x, z, 2.1, 2.1, 4.8]),
+  [-3, 15.75, 3.6, 1, 1.1],
+  [15, 15.7, 1.7, 3, 2.6],
+  [-3, 20.72, 7.63, 1.11, 3.5],
+  [15.5, 20.68, 8.52, 0.92, 4.1],
   ...pillars,
   ...crates,
   [-4.5, -10, 5, 0.65, 6],
@@ -55,6 +79,9 @@ export const stations = {
   vault: [...boxes.vault, 'Mystery box', 200],
   wallBuy: [13, 9.6, 'Buy Wraith', 300],
   portal: [19.25, -14, 'Return to platform', 0],
+  voltRack: [-6.6, 14, 'Volt • chain lightning', 250],
+  rimeRack: [19.6, 17.2, 'Rime • freeze & shatter', 350],
+  foundry: [6.5, 20.55, 'Claim Siphon • life drain', 0],
 }
 // Collect the missing film in the east wing to earn a single rewind.
 export const reels = [
@@ -72,17 +99,27 @@ export const guns = {
   wraith: { name: 'Wraith', capacity: 32, delay: 0.088, dmg: 46, bonus: 98, color: 0xef5231 },
   tempest: { name: 'Tempest', capacity: 7, delay: 0.55, dmg: 185, bonus: 290, color: 0xf9ad35 },
   phantom: { name: 'Phantom', capacity: 16, delay: 0.24, dmg: 88, bonus: 172, color: 0xb484ff },
+  volt: { name: 'Volt', capacity: 14, delay: 0.31, dmg: 75, bonus: 142, color: 0xc4ff41 },
+  rime: { name: 'Rime', capacity: 20, delay: 0.17, dmg: 54, bonus: 107, color: 0x72bcff },
+  siphon: { name: 'Siphon', capacity: 9, delay: 0.34, dmg: 139, bonus: 245, color: 0xff3567 },
 }
+export const prizes = ['wraith', 'tempest', 'phantom', 'volt', 'rime']
 export const room = (p) =>
-  p.x < 7.2
-    ? p.z < -10
-      ? 'North Relay'
-      : 'Platform 04'
-    : p.z > 0
-      ? 'Grand Cinema'
-      : p.z > -10
-        ? 'Ward 6'
-        : 'Projection'
+  p.z > 10
+    ? p.x < 2
+      ? 'Ticket Hall'
+      : p.x < 11
+        ? 'Boiler Room'
+        : 'Cold Storage'
+    : p.x < 7.2
+      ? p.z < -10
+        ? 'North Relay'
+        : 'Platform 04'
+      : p.z > 0
+        ? 'Grand Cinema'
+        : p.z > -10
+          ? 'Ward 6'
+          : 'Projection'
 function syncDoors(s) {
   s.blocks = [
     ...walls,
@@ -151,7 +188,7 @@ function nav(s) {
     for (const a of [-1, 1])
       for (const b of [-1, 1]) {
         const p = vec(x + a * (w / 2 + 0.39), z + b * (d / 2 + 0.39))
-        if (p.x > -6.7 && p.x < 19.7 && p.z > -17.7 && p.z < 9.7 && clear(s, p, p)) nodes.push(p)
+        if (p.x > -6.7 && p.x < 19.7 && p.z > -17.7 && p.z < bounds[3] - 0.3 && clear(s, p, p)) nodes.push(p)
       }
   for (const p of nodes) p.links = nodes.filter((q) => p !== q && clear(s, p, q))
   s.nodes = nodes
@@ -180,7 +217,7 @@ function routes(s) {
 }
 export function move(s, p, dx, dz, r = 0.32) {
   p.x = clamp(p.x + dx, -7 + r, 20 - r)
-  p.z = clamp(p.z + dz, -18 + r, 10 - r)
+  p.z = clamp(p.z + dz, bounds[2] + r, bounds[3] - r)
   for (const [x, z, w, d] of s.blocks) {
     const ox = w / 2 + r - Math.abs(p.x - x),
       oz = d / 2 + r - Math.abs(p.z - z)
@@ -208,6 +245,14 @@ export function create(emit = () => {}, random = Math.random) {
     effects: { surge: 0, freeze: 0, shield: 0 },
     dropIndex: 0,
     film: [],
+    fuses: [],
+    claimed: false,
+    arcs: [],
+    arcTime: 0,
+    enteredSouth: false,
+    locker: null,
+    shards: null,
+    drain: null,
     rewind: false,
     warning: null,
     blastZone: null,
@@ -250,11 +295,12 @@ export function create(emit = () => {}, random = Math.random) {
   spawn(s)
   return s
 }
-function spawn(s) {
+function spawn(s, ambush) {
   const i = s.id++,
     options = spawns.slice(0, s.gate ? 10 : 8)
   if (s.round > 1 || s.p.x > 7.5) options.push([9, 9], [17, 1.3])
   if (s.ward || s.power) options.push([19, -8], [14, -17])
+  if (s.p.z > 10) options.push([-6, 20], [0.3, 11.1], [9.6, 20], [12.3, 11.3], [19, 20])
   let [x, z] = options[i < 3 ? i : (i * 7 + s.round * 3) % options.length]
   for (const [nx, nz] of options) {
     if (dist(s.p, { x, z }) > 5 && !s.mobs.some((m) => dist(m, { x, z }) < 1.5)) break
@@ -276,7 +322,7 @@ function spawn(s) {
     })
     if (close.length) [x, z] = close[Math.floor(s.random() * close.length)]
   }
-  const boss = s.round % 3 === 0 && s.pending === 4 + s.round * 2
+  const boss = !ambush && s.round % 3 === 0 && s.pending === 4 + s.round * 2
   if (boss) {
     const site = options.find(([x, z]) => {
       const r = dist(s.p, { x, z })
@@ -284,8 +330,9 @@ function spawn(s) {
     })
     if (site) [x, z] = site
   }
-  const heavy = boss || (s.round >= 3 && i % 5 === 0),
-    fast = !heavy && s.round >= 2 && i % 3 === 1
+  if (ambush) [x, z] = ambush
+  const heavy = boss || (!ambush && s.round >= 3 && i % 5 === 0),
+    fast = !!ambush || (!heavy && s.round >= 2 && i % 3 === 1)
   const scale = boss ? 1.43 : heavy ? 1.15 : fast ? 0.94 : 1
   const hp = boss ? 900 + 150 * s.round : (heavy ? 270 : 100) + 15 * (s.round - 1)
   s.mobs.push({
@@ -306,7 +353,7 @@ function spawn(s) {
     attack: 0,
     flash: 0,
   })
-  s.pending--
+  if (!ambush) s.pending--
   s.route = 0
   if (boss) {
     s.emit('conductor', { x, z })
@@ -314,6 +361,12 @@ function spawn(s) {
   } else s.emit('groan', { x, z })
 }
 export function objective(s) {
+  if (s.p.z > 10 && !s.claimed)
+    return s.fuses.length === 2
+      ? 'Claim Siphon · Boiler Room'
+      : s.fuses.length
+        ? 'Fuse 1/2 · ' + fuses[1 - s.fuses[0]].room
+        : 'Find 2 fuses · Hall + Cold Storage'
   return !s.gate
     ? 'Open north gate · 300 scrap'
     : !s.power
@@ -326,8 +379,12 @@ export function nearby(s) {
   for (const [key, [x, z, label, cost]] of Object.entries(stations)) {
     if (s[key] || dist(s.p, { x, z }) > 2.15) continue
     if (key === 'wallBuy' && s.gun === 'wraith') continue
+    if ((key === 'voltRack' && s.gun === 'volt') || (key === 'rimeRack' && s.gun === 'rime')) continue
+    if (key === 'foundry' && s.gun === 'siphon') continue
     if (key === 'portal' && s.warp) continue
     let lock = ''
+    if (key === 'foundry' && s.fuses.length < 2) lock = 'Siphon locked • ' + s.fuses.length + '/2 fuses'
+    if ((key.endsWith('Rack') || key === 'foundry' || key === 'wallBuy') && s.roll) lock = 'Drawing…'
     if (boxes[key] && s.roll) lock = 'Drawing…'
     if (key === 'portal' && !s.power) lock = 'Restore power first'
     if (key === 'exit' && (!s.power || s.round < 4)) lock = 'Requires power + 3 cleared rounds'
@@ -357,12 +414,23 @@ export function use(s) {
     s.scare = 0.15
   }
   if (boxes[a.key]) {
-    const choices = ['wraith', 'tempest', 'phantom'].filter((k) => k !== s.gun)
+    const choices = prizes.filter((k) => k !== s.gun && k !== s.spare)
     s.roll = { key: a.key, id: choices[Math.floor(s.random() * choices.length)], left: 1.7 }
     s.emit('draw')
     return
   }
   if (a.key === 'wallBuy') acquire(s, 'wraith')
+  if (a.key === 'voltRack') acquire(s, 'volt')
+  if (a.key === 'rimeRack') acquire(s, 'rime')
+  if (a.key === 'foundry') {
+    acquire(s, 'siphon')
+    if (!s.claimed) {
+      s.score += 1000
+      s.emit('victory')
+    }
+    s.claimed = true
+    message(s, 'Siphon • kills restore health', 2.5)
+  }
   if (a.key === 'portal') {
     s.p = vec(0, 6)
     s.warp = 12
@@ -424,6 +492,49 @@ function hurt(s, amount, source) {
   message(s, 'Rewind • back from the dead', 2.6)
 }
 function loot(s, dt) {
+  if (s.locker === null && s.p.x > 11.3 && s.p.z > 16.99 && dist(s.p, { x: 15.47, z: 20 }) < 4.2) {
+    s.locker = 0
+    s.emit('knock', { x: 15.47, z: 20 })
+  }
+  if (s.locker !== null && s.locker < 2) {
+    const t = s.locker
+    s.locker += dt
+    if (t < 1.12 && s.locker >= 1.12) {
+      s.emit('shatter', { x: 15.47, z: 20 })
+      spawn(s, [15.47, 19.76])
+      const runner = s.mobs.at(-1)
+      runner.stun = 0.5
+      runner.angle = Math.atan2(s.p.x - runner.x, s.p.z - runner.z)
+    }
+  }
+  if (!s.enteredSouth && s.p.z > 10.5) {
+    s.enteredSouth = true
+    message(s, 'Two fuses unlock Siphon • follow the gold lights', 2.7)
+    s.emit('knock', fuses[s.p.x > 11 ? 1 : 0])
+  }
+  for (const [i, f] of fuses.entries()) {
+    if (s.fuses.includes(i) || dist(s.p, f) > 1.1 || !clear(s, s.p, f, 0)) continue
+    s.fuses.push(i)
+    s.scrap += 100
+    s.score += 350
+    s.scare = 0.12
+    const sites = i
+      ? [
+          [12.2, 13],
+          [18.2, 19.9],
+        ]
+      : [
+          [0.5, 13.3],
+          [-5.9, 13],
+        ]
+    for (const site of sites) spawn(s, site)
+    s.emit('knock', f)
+    message(
+      s,
+      s.fuses.length === 2 ? 'Siphon unlocked • Boiler Room' : 'Fuse 1/2 • next in ' + fuses[1 - i].room,
+      2.5,
+    )
+  }
   for (const k of Object.keys(powers)) if (!s.rest) s.effects[k] = Math.max(0, s.effects[k] - dt)
   for (const [i, r] of reels.entries()) {
     if (s.film.includes(i) || dist(s.p, r) > 1.15 || !clear(s, s.p, r, 0)) continue
@@ -507,7 +618,7 @@ export function trace(s, o, d) {
   let length = Math.min(
       40,
       (d.x > 0 ? 20 - o.x : -7 - o.x) / (d.x || -1e-9),
-      (d.z > 0 ? 10 - o.z : -18 - o.z) / (d.z || -1e-9),
+      (d.z > 0 ? bounds[3] - o.z : bounds[2] - o.z) / (d.z || -1e-9),
       (d.y > 0 ? 7 - o.y : -o.y) / (d.y || -1e-9),
     ),
     target,
@@ -542,7 +653,40 @@ export function shoot(s, o, d) {
   s.emit('fire', { x: o.x + d.x * length, y: o.y + d.y * length, z: o.z + d.z * length })
   if (target) {
     const k = s.boost ? 2 : 1
-    damage(s, target, k * (critical ? spec.bonus : spec.dmg))
+    const shatter = s.gun === 'rime' && target.ice > 0
+    damage(s, target, k * (critical ? spec.bonus : spec.dmg) * (shatter ? 3 : 1))
+    if (s.gun === 'rime') {
+      if (shatter) {
+        s.emit('shatter', target)
+        target.ice = 0
+        s.shards = { x: target.x, z: target.z, left: 0.42 }
+      } else if (target.hp > 0) {
+        target.ice = target.boss ? 0.35 : 1.65
+        target.stun = target.ice
+        target.attack = 0
+      }
+    }
+    if (s.gun === 'siphon' && target.hp <= 0) {
+      s.hp = Math.min(100, s.hp + 9)
+      s.drain = { x: target.x, z: target.z, left: 0.45 }
+      s.emit('drain', target)
+    }
+    if (s.gun === 'volt') {
+      let source = target
+      const seen = new Set([source])
+      s.arcs = [source]
+      s.arcTime = 0.19
+      for (const amount of [76, 57, 42]) {
+        const next = s.mobs
+          .filter((n) => !seen.has(n) && dist(source, n) < 4 && clear(s, source, n, 0))
+          .sort((a, b) => dist(source, a) - dist(source, b))[0]
+        if (!next) break
+        seen.add(next)
+        s.arcs.push(next)
+        damage(s, next, k * amount)
+        source = next
+      }
+    }
     if (s.gun === 'tempest' || s.gun === 'phantom') {
       for (const n of [...s.mobs]) {
         if (dist(target, n) < (s.gun === 'tempest' ? 2.6 : 3.6) && clear(s, target, n, 0)) {
@@ -556,8 +700,9 @@ export function shoot(s, o, d) {
 export function tick(s, dt) {
   if (s.mode !== 'playing') return
   s.time += dt
+  for (const effect of ['shards', 'drain']) if (s[effect] && (s[effect].left -= dt) <= 0) s[effect] = null
   loot(s, dt)
-  for (const k of ['pulseFx', 'streakTime', 'pointsTime']) s[k] = Math.max(0, s[k] - dt)
+  for (const k of ['pulseFx', 'streakTime', 'pointsTime', 'arcTime']) s[k] = Math.max(0, s[k] - dt)
   if (!s.streakTime) s.chain = 0
   if (s.blastZone && (s.blastZone.left -= dt) <= 0) s.blastZone = null
   if (s.warning && (s.warning.left -= dt) <= 0) {
@@ -606,6 +751,7 @@ export function tick(s, dt) {
     s.shock = 0
     s.hp = Math.min(100, s.hp + 30)
     s.emit('clear')
+    if (!s.enteredSouth && s.round === 2) message(s, 'South of spawn • Ticket Hall & fuse hunt', 3.2)
   } else if (s.pending && s.mobs.length < 12 && (s.spawnIn -= dt) <= 0) {
     spawn(s)
     s.spawnIn = Math.max(0.65, 2.23 - 0.2 * s.round)
@@ -617,6 +763,7 @@ export function tick(s, dt) {
   }
   for (const m of s.mobs) {
     m.stun = Math.max(0, m.stun - dt)
+    if (m.ice) m.ice = Math.max(0, m.ice - dt)
     m.flash = Math.max(0, m.flash - dt)
     if (m.stun) continue
     const goal = m.next || s.p,

@@ -4,7 +4,8 @@ import { $, pad, prefs, show, save } from './menu.js'
 import { audio, sound, tension } from './audio.js'
 import { station } from './station.js'
 import { atlas, texture, V, mesh, group } from './geometry.js'
-import { infected, emitter } from './actors.js'
+import { infected } from './actors.js'
+import { emitter } from './arsenal.js'
 import * as G from './survival.js'
 
 const canvas = $('world'),
@@ -74,14 +75,15 @@ function billboard(w, h, width, height) {
   }
 }
 async function init() {
-  const [mats, outfit, velvet, film, faces, tatters, rain] = await Promise.all([
+  const [mats, outfit, velvet, film, faces, tatters, rain, annex] = await Promise.all([
     atlas('surfaces'),
-    atlas('uniform'),
+    atlas('alloy'),
     atlas('velvet'),
     new T.TextureLoader().loadAsync('./assets/reel.webp'),
     new T.TextureLoader().loadAsync('./assets/revenants.webp'),
     new T.TextureLoader().loadAsync('./assets/tatters.webp'),
     atlas('rain'),
+    atlas('annex'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -89,7 +91,7 @@ async function init() {
   renderer.xr.setReferenceSpaceType('local-floor')
   resize()
   film.colorSpace = T.SRGBColorSpace
-  stage = station(scene, mats, outfit, velvet, film, rain)
+  stage = station(scene, mats, outfit, velvet, film, rain, annex)
   crowd = infected(scene, faces, tatters)
   actionFX = encounters(scene)
   device = emitter(scene, mats, outfit)
@@ -414,7 +416,7 @@ function emit(type, p) {
     delta.normalize().dot(V().crossVectors(forward, up)),
   )
   if (type === 'fire') {
-    const from = device.root.localToWorld(V(0, 0.006, -0.24)),
+    const from = device.root.localToWorld(device.tip()),
       end = V(p.x, p.y, p.z)
     sparks(end)
     bolt.position.lerpVectors(from, end, 0.5)
@@ -506,7 +508,7 @@ function draw() {
     recoil = Math.max(0, s.blast - 0.07),
     charge = Math.sin((s.reload / 1.28) * Math.PI)
   tension(s, forward)
-  stage(s)
+  stage(s, cam)
   crowd(s, eye)
   actionFX(s, eye)
   const obj = device.root
@@ -524,20 +526,22 @@ function draw() {
   const tuck = session ? 1 : Math.min(1, Math.max(0.37, contact.length / 0.68))
   if (!session) obj.position.lerp(eye, 1 - tuck)
   obj.scale.setScalar(session ? 0.66 : 0.78 * tuck)
-  if (session) obj.translateZ(-0.115)
+  if (session) {
+    obj.translateZ(-0.115)
+    // Keep the controller's targeting ray above the silhouette of the prop.
+    obj.translateY(-0.063)
+  }
   obj.translateZ(recoil * 0.26)
   obj.rotateX(recoil * 0.74 - charge * 0.85)
-  device.configure(s.gun)
+  device.update(s, recoil, charge)
   const color = s.effects.surge ? 0xffa924 : G.guns[s.gun].color
-  device.glow.color.setHex(color)
-  if (s.reload) device.glow.color.setHex(0xff5022)
   flash.color.setHex(color)
   bolt.material.color.setHex(color)
   torch.intensity = s.dark ? 47 : 31
   torch.position.copy(eye).addScaledVector(forward, -2.72)
   torch.position.y += 0.34
   torch.target.position.copy(eye).add(forward)
-  flash.position.copy(obj.localToWorld(V(0, 0, -0.32)))
+  flash.position.copy(obj.localToWorld(device.tip()))
   flash.intensity = recoil * 6
   if (particles) {
     particles.visible = s.blast > 0
@@ -749,6 +753,8 @@ window.render_game_to_text = () =>
           drops: s.drops,
           effects: s.effects,
           film: s.film,
+          fuses: s.fuses,
+          claimed: s.claimed,
           rewind: s.rewind,
           scrap: s.scrap,
           ammo: s.ammo,

@@ -1,4 +1,3 @@
-import { guns } from './survival.js'
 import * as T from './assets/three.module.min.js'
 import { Batch, lit, neon, group, mesh, gradient } from './geometry.js'
 
@@ -659,87 +658,11 @@ export function infected(scene, faces, tatters) {
       )
       for (const mat of [skin, fabric]) {
         mat.emissive.setRGB(m.flash * 1.45, m.flash * 0.29, m.flash * 0.1)
-        if (s.effects.freeze && !fall) mat.emissive.setRGB(0.03, 0.23, 0.36)
+        if ((s.effects.freeze || m.ice) && !fall) mat.emissive.setRGB(0.03, 0.23, 0.36)
       }
       eyes.value =
         (1 - fall) * (0.39 + 0.09 * breath + 0.7 * wind + (m.heavy ? 0.62 : 0) + min(0.58, range * 0.09))
     }
     stamps.instanceMatrix.needsUpdate = true
   }
-}
-export function emitter(parent, maps, outfit, held = true) {
-  const root = group(parent),
-    b = new Batch(),
-    caseMat = lit(outfit[3]),
-    metal = lit(maps[1]),
-    glow = neon(),
-    bright = 0xffffff
-  // Induction rings with a visible energy core.
-  b.box(caseMat, 0xcccccc, 0, -0.042, 0.03, 0.102, 0.13, 0.19)
-  for (const a of [-1, 1]) {
-    b.box(metal, 0xffffff, a * 0.057, 0.005, 0, 0.026, 0.095, 0.285, 0, 0.18)
-    b.box(glow, bright, a * 0.072, 0.026, -0.016, 0.004, 0.012, 0.155)
-    for (let i = 0; i < 5; i++)
-      b.box(metal, 0xffffff, a * 0.057, 0.051, 0.09 - i * 0.025, 0.032, 0.016, 0.012)
-  }
-  b.cyl(glow, bright, 0, 0.006, -0.136, 0.031, 0.21, Math.PI / 2)
-  for (let i = 0; i < 4; i++) {
-    b.cyl(metal, 0xffffff, 0, 0.006, -0.12 - i * 0.037, 0.058, 0.021, Math.PI / 2)
-    b.cyl(glow, bright, 0, 0.006, -0.117 - i * 0.037, 0.059, 0.006, Math.PI / 2)
-  }
-  b.box(metal, 0xabc3c2, 0, 0.012, 0.111, 0.094, 0.098, 0.046)
-  for (let i = 0; i < 3; i++) b.box(glow, bright, 0, 0.035 - i * 0.018, 0.136, 0.056, 0.007, 0.002)
-  if (held) {
-    b.ball(caseMat, 0xeeeeee, 0.01, -0.092, 0.083, 0.062, 0.066, 0.099)
-    for (let i = 0; i < 4; i++)
-      b.ball(caseMat, 0xbcbcbe, -0.032, -0.058 - 0.022 * i, 0.034, 0.041, 0.015, 0.048)
-    b.ball(caseMat, 0xffffff, 0.048, -0.064, 0.065, 0.028, 0.029, 0.078)
-    b.cyl(caseMat, 0x999e9f, 0.01, -0.129, 0.157, 0.065, 0.115, 2.25)
-    b.cyl(metal, 0x9da2aa, 0.01, -0.144, 0.178, 0.072, 0.036, 2.25)
-    b.cyl(glow, bright, 0.01, -0.152, 0.187, 0.073, 0.006, 2.25)
-    b.ball(caseMat, 0x747980, 0.01, -0.166, 0.199, 0.063, 0.056, 0.055)
-  } else {
-    b.box(caseMat, 0x989693, 0, -0.126, 0.066, 0.079, 0.175, 0.087, 0, 0.12, 0.07, 0.26)
-  }
-  b.build(root)
-  const variants = {}
-  for (const key of Object.keys(guns)) {
-    const part = group(root),
-      d = new Batch()
-    variants[key] = part
-    if (key === 'wraith') {
-      d.box(metal, 0x9da7ac, 0, 0.018, -0.19, 0.118, 0.118, 0.39, 0, 0.2)
-      for (const a of [-1, 1]) {
-        d.box(caseMat, 0x999999, a * 0.069, 0.015, -0.206, 0.03, 0.118, 0.33)
-        d.box(glow, 0xffffff, a * 0.086, 0.016, -0.206, 0.004, 0.012, 0.31)
-        for (let j = 0; j < 9; j++)
-          d.box(metal, 0xbaa288, a * 0.064, 0.073, -0.07 - j * 0.034, 0.049, 0.02, 0.014)
-        d.box(caseMat, 0x888888, a * 0.047, 0.102, 0.02, 0.014, 0.088, 0.046)
-      }
-      d.box(metal, 0xb2a08d, 0, 0.146, 0.02, 0.11, 0.014, 0.04)
-      d.box(glow, 0xffffff, 0, 0.108, 0.016, 0.006, 0.006, 0.004)
-    } else if (key === 'tempest') {
-      for (const a of [-1, 1]) {
-        d.cyl(metal, 0xcda080, 0.077 * a, 0.01, -0.146, 0.074, 0.42, Math.PI / 2)
-        for (let j = 0; j < 5; j++)
-          d.cyl(glow, 0xffffff, a * 0.077, 0.01, -0.055 - j * 0.068, 0.076, 0.014, Math.PI / 2)
-        d.cyl(caseMat, 0x797979, a * 0.078, 0.011, 0.068, 0.069, 0.046, Math.PI / 2)
-        d.cyl(glow, 0xffffff, a * 0.078, 0.011, 0.094, 0.042, 0.009, Math.PI / 2)
-      }
-    } else if (key === 'phantom') {
-      for (const a of [-1, 1]) {
-        d.add(metal, 0xc5cde8, new T.TorusGeometry(0.114, 0.015, 8, 26), 0, 0.016, a * 0.08 - 0.17)
-        d.add(glow, 0xffffff, new T.TorusGeometry(0.094, 0.008, 6, 24), 0, 0.016, a * 0.08 - 0.17)
-        d.ball(glow, 0xffffff, a * 0.096, 0.048, -0.315, 0.022, 0.022, 0.082)
-      }
-      d.ball(glow, 0xffffff, 0, 0.084, -0.15, 0.061, 0.061, 0.065)
-    }
-    d.build(part)
-  }
-  function configure(id) {
-    for (const k in variants) variants[k].visible = k === id
-    glow.color.setHex(guns[id].color)
-  }
-  configure('arc')
-  return { root, glow, configure }
 }

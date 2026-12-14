@@ -1,7 +1,7 @@
 import * as T from './assets/three.module.min.js'
 import { Batch, group, mesh, neon, lit, texture } from './geometry.js'
-import { boxes, partitions, seats, beds } from './survival.js'
-import { emitter } from './actors.js'
+import { boxes, partitions, seats, beds, prizes } from './survival.js'
+import { emitter } from './arsenal.js'
 
 export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, shaft, dark }) {
   const [curtain, paper, wood, carpet] = velvet.map((m) => lit(m))
@@ -45,7 +45,6 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
     box(concrete, 0x897d74, 13.6, 5, z, 13.2, 0.22, d, 0, 3)
     for (const y of [0.18, 1.2, 4.46]) box(wood, W, 19.96, y, z, 0.12, 0.15, d, 0, 1)
   }
-  box(paper, W, 13.5, 2.5, 10.12, 13, 5, 0.24, 0, 2)
   box(iron, W, 13.5, 2.5, -18.12, 13, 5, 0.24, 0, 2.5)
   for (const z of [1.2, 8.8]) {
     box(paper, W, 7.42, 2.45, z, 0.05, 4.9, 2.45, 0, 2.45)
@@ -285,6 +284,13 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
     lamp.position.set(ward ? 14 : 15.6, 3, projector ? -14 : ward ? -5 : 5)
     lamp.color.setHex(projector ? 0xa87efa : ward ? 0x84fff6 : 0xff7231)
     lamp.intensity = s.dark ? 5 : 65
+    if (s.p.z > 10) {
+      const hall = s.p.x < 2,
+        cold = s.p.x > 11
+      lamp.position.set(hall ? -2.5 : cold ? 15.5 : 6.5, 3.26, hall ? 16 : cold ? 14.3 : 17.6)
+      lamp.color.setHex(hall ? 0xffac5b : cold ? 0x49dfff : 0xff4415)
+      lamp.intensity = s.dark ? 6 : 76
+    }
     for (const { key, lid, flare, prize, x, z } of cases) {
       const roll = s.roll?.key === key ? s.roll : null
       const rise = roll ? Math.min(1, (1.7 - roll.left) * 4, roll.left * 5) : 0
@@ -292,7 +298,7 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
       flare.material.opacity = 0.36 + 0.09 * Math.cos(t * 2) + rise * 0.65
       prize.root.visible = !!roll
       if (roll) {
-        prize.configure(roll.left < 0.65 ? roll.id : ['wraith', 'phantom', 'tempest'][Math.floor(t * 9) % 3])
+        prize.configure(roll.left < 0.65 ? roll.id : prizes[Math.floor(t * 9) % prizes.length])
         prize.root.position.set(x, 0.8 + 0.65 * rise, z)
         prize.root.scale.setScalar(rise * 1.6)
         prize.root.rotation.y = H + roll.left * 2.4
@@ -386,7 +392,20 @@ function haunt(scene, cloth, skin, film) {
     ghost.visible = s.dark > 0
     if (!ghost.visible) return
     const { x, z } = s.p
-    const [gx, gz] = x > 7.2 ? (z > 0 ? [16, 3.5] : z > -10 ? [13, -5] : [14, -14]) : [0, z < -10 ? -15 : -2]
+    const [gx, gz] =
+      z > 10
+        ? x < 2
+          ? [0, 14]
+          : x > 11
+            ? [16.8, 16]
+            : [7.5, 17]
+        : x > 7.2
+          ? z > 0
+            ? [16, 3.5]
+            : z > -10
+              ? [13, -5]
+              : [14, -14]
+          : [0, z < -10 ? -15 : -2]
     ghost.visible = Math.hypot(x - gx, z - gz) > 1.45
     ghost.position.set(gx, 0.06 * Math.sin(s.time * 3), gz)
     ghost.rotation.y = Math.atan2(x - gx, z - gz)

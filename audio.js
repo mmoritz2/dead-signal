@@ -141,6 +141,35 @@ export function sound(key, pan = 0) {
     case 'reward':
       for (const f of [330, 494, 660]) voice(f, f, 0.81, 0.15)
       break
+    case 'knock':
+      for (const t of [0, 0.18, 0.67]) {
+        voice(134, 32, 0.43, 0.46, pan, t)
+        voice(1740, 130, 0.33, 0.39, pan, t, 'noise')
+        voice(446, 401, 0.64, 0.049, pan, t)
+      }
+      break
+    case 'volt':
+      hiss(4630, 314, 0.27, 0.58)
+      voice(1190, 64, 0.28, 0.16, 0, 0, 'sawtooth')
+      voice(139, 41, 0.34, 0.41)
+      break
+    case 'rime':
+      hiss(3200, 720, 0.18, 0.27)
+      voice(610, 1660, 0.2, 0.089)
+      voice(246, 58, 0.21, 0.25)
+      break
+    case 'shatter':
+      for (const f of [1100, 1580, 1920, 2510]) voice(f, f * 0.62, 0.47, 0.05, pan, 0.065 * Math.random())
+      hiss(4300, 310, 0.51, 0.41)
+      break
+    case 'siphon':
+      voice(94, 32, 0.66, 0.52)
+      voice(441, 56, 0.41, 0.22, 0, 0, 'triangle')
+      hiss(1360, 96, 0.51, 0.48)
+      break
+    case 'drain':
+      voice(130, 760, 0.54, 0.15, pan, 0.08)
+      break
     case 'wraith':
       hiss(2800, 245, 0.17, 0.39)
       voice(270, 54, 0.19, 0.27)
