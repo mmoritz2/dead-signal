@@ -2,7 +2,50 @@ import { cinema } from './cinema.js'
 import * as T from './assets/three.module.min.js'
 import { Batch, V, texture, neon, lit, group, mesh, gradient } from './geometry.js'
 import { pillars, crates, stations } from './survival.js'
-export function station(scene, maps, outfit, velvet, film) {
+// Reflect the fluorescent strips and pillar lamps by intersecting each eye's
+// reflected view ray with their mounting heights. No extra scene render in XR.
+function wetStone(paving, water) {
+  const light = { value: 1 }
+  paving.onBeforeCompile = (shader) => {
+    shader.uniforms.puddles = { value: water }
+    shader.uniforms.lamps = light
+    shader.vertexShader =
+      'varying vec3 floorPosition;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+      #include <begin_vertex>
+      floorPosition=(modelMatrix*vec4(position,1.)).xyz;
+    `,
+      )
+    shader.fragmentShader =
+      'varying vec3 floorPosition; uniform sampler2D puddles; uniform float lamps;\n' +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+      vec3 viewRay=floorPosition-cameraPosition;
+      vec2 p=floorPosition.xz;
+      vec3 wet=texture2D(puddles,p*vec2(.37,.25)).rgb;
+      float rough=smoothstep(.01,.155,wet.g);
+      vec2 slope=viewRay.xz/max(.19,-viewRay.y);
+      slope+=vec2(wet.b-.09,wet.r-.08)*vec2(.5,1.65);
+      vec2 fixture=p+4.4*slope;
+      vec2 lamp=p+2.25*slope;
+      vec2 dist=abs(vec2(fixture.x,mod(fixture.y+3.,6.)-3.));
+      float strip=(1.-smoothstep(1.,1.4,dist.x))*(1.-smoothstep(.04,.26,abs(dist.y-.17)));
+      strip*=step(-14.,fixture.y)*step(fixture.y,8.);
+      vec2 col=vec2(abs(lamp.x)-3.75,mod(lamp.y+2.54,6.)-3.);
+      float pillar=exp(-dot(col*col,vec2(63.,1.65)))*step(abs(lamp.y),8.);
+      vec3 spill=vec3(.37,.87,1.)*strip+pillar*(lamp.x<0.?vec3(1.4,.054,.009):vec3(.21,.73,.86));
+      outgoingLight *= .49 + rough*.68;
+      outgoingLight += lamps*(.064+rough*.54)*spill;
+      #include <opaque_fragment>
+    `,
+      )
+  }
+  return light
+}
+export function station(scene, maps, outfit, velvet, film, rain) {
   const [tile, iron, paving, stone] = maps.map((t) => lit(t))
   const b = new Batch(),
     box = b.box.bind(b),
@@ -54,11 +97,12 @@ export function station(scene, maps, outfit, velvet, film) {
         c.fillRect(0, i, W, 1)
       }
     })
+    map.anisotropy = 4
     box(solid, black, x, y, z, w + 0.1, h + 0.1, 0.1, angle)
     box(neon(map), white, x + 0.06 * Math.sin(angle), y, z + 0.06 * Math.cos(angle), w, h, 0.015, angle)
   }
   scene.background = new T.Color(0x173138)
-  scene.fog = new T.FogExp2(0x163238, 0.057)
+  scene.fog = new T.FogExp2(0x122c32, 0.064)
   const hemi = new T.HemisphereLight(0xc2e9ff, 0x80604d, 0.48)
   scene.add(hemi)
   const moon = new T.DirectionalLight(0xb8f5ff, 0.66)
@@ -70,10 +114,15 @@ export function station(scene, maps, outfit, velvet, film) {
   const emergency = point(4.6, 2.45, 5.6, 0xff3917, 38, 8)
   const pi = Math.PI,
     H = pi / 2
-  paving.shininess = 62
-  paving.specular.setHex(0x9cafaf)
+  const lamps = wetStone(paving, rain[3])
+  paving.shininess = 94
+  paving.specular.setHex(0x839291)
   paving.bumpMap = paving.map
-  paving.bumpScale = 0.04
+  paving.bumpScale = 0.075
+  tile.bumpMap = tile.map
+  tile.bumpScale = 0.045
+  tile.shininess = 59
+  tile.specular.setHex(0x484d50)
   box(paving, 0xb9c7cb, 0, -0.13, -4, 14, 0.26, 28, 0, 3)
   // Wet platform, worn edge markings, riveted drainage grates.
   for (const x of [-6.7, -6.45, 6.55]) box(stone, 0xffbe46, x, 0.008, -4, 0.12, 0.012, 28, 0, 0.6)
@@ -109,7 +158,14 @@ export function station(scene, maps, outfit, velvet, film) {
     for (let j = 0; j < 4; j++)
       cyl(iron, j === 1 ? 0xffb090 : 0xceefff, x * 0.93, 4.85 + j * 0.25, -4, 0.086, 28, H)
   }
-  const glass = neon(maps[3])
+  const glass = neon(rain[2])
+  // Tile only the cracked panes, keeping the moon out of the repeating section.
+  glass.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      'diffuseColor *= texture2D(map,vec2(.38, .01)+.60*abs(fract(vMapUv*.5)*2.-1.));',
+    )
+  }
   for (let i = 0; i < 20; i++) {
     const a = (pi * (i + 0.5)) / 20,
       xx = 7.1 * Math.cos(a),
@@ -117,7 +173,7 @@ export function station(scene, maps, outfit, velvet, film) {
       slope = Math.atan2(-3.8 * Math.cos(a), 7.1 * Math.sin(a))
     box(
       glass,
-      i % 4 === 1 ? 0x8bbec4 : 0x527886,
+      i % 4 === 1 ? 0x92baca : 0x698d9d,
       xx,
       yy,
       -4,
@@ -125,7 +181,7 @@ export function station(scene, maps, outfit, velvet, film) {
       0.08,
       28,
       0,
-      2,
+      3.6,
       slope,
     )
     box(iron, white, xx, yy - 0.1, -4, 0.08, 0.15, 28, 0, 2)
@@ -180,7 +236,8 @@ export function station(scene, maps, outfit, velvet, film) {
       b.add(solid, black, new T.TubeGeometry(curve, 24, 0.024, 5), 0, 0, 0)
     }
   }
-  const neonGlass = neon(maps[3])
+  const neonGlass = neon(rain[3]),
+    passenger = neon(rain[0])
   // Westbound rolling stock.
   box(iron, white, -7.33, 1.91, 0, 0.7, 3.82, 19.9, 0, 2)
   for (const y of [0.35, 0.62, 1.38, 3.18, 3.56])
@@ -188,7 +245,18 @@ export function station(scene, maps, outfit, velvet, film) {
   for (let j = -9; j <= 9; j += 2) {
     box(solid, steel, -6.9, 2.32, j, 0.15, 1.35, 1.72)
     box(iron, white, -6.82, 2.32, j, 0.065, 1.23, 1.59)
-    box(neonGlass, j % 3 === 0 ? 0x9f4827 : 0x284c50, -6.78, 2.32, j, 0.02, 1.1, 1.45)
+    const occupied = j === 1 || j === -7
+    box(
+      occupied ? passenger : neonGlass,
+      occupied ? white : j % 3 === 0 ? 0xab5227 : 0x40606a,
+      -6.78,
+      2.32,
+      j,
+      1.45,
+      1.1,
+      0.02,
+      H,
+    )
     for (const y of [1.95, 2.65]) box(solid, black, -6.74, y, j, 0.04, 0.05, 1.53)
     box(solid, steel, -6.72, 2.3, j, 0.04, 1.23, 0.055)
   }
@@ -198,10 +266,11 @@ export function station(scene, maps, outfit, velvet, film) {
     box(glow, red, 6.88, 3.3, j, 0.1, 0.08, 1.6)
     halo(6.7, 3.25, j, 2, red)
   }
+  const container = lit(rain[1], { specular: 0x404548, shininess: 32 })
   for (const [x, z, w, d, h] of crates) {
-    box(iron, white, x, h / 2, z, w, h, d, 0, 1.4)
+    box(container, white, x, h / 2, z, w, h, d)
     for (const y of [0.08, h - 0.09]) box(iron, white, x, y, z, w + 0.06, 0.13, d + 0.06, 0, 0.47)
-    for (const a of [-1, 1]) box(solid, black, x + a * w * 0.34, h / 2, z, 0.09, h + 0.03, d + 0.05)
+    for (const a of [-1, 1]) box(iron, steel, x + a * w * 0.465, h / 2, z, 0.064, h + 0.03, d + 0.05, 0, 0.4)
   }
   for (const a of [-1, 1]) {
     box(tile, white, a * 4.5, 3, -10, 5, 6, 0.64, 0, 2.8)
@@ -317,6 +386,8 @@ export function station(scene, maps, outfit, velvet, film) {
     door.visible = !s.gate
     wing(s)
     const night = s.dark > 0
+    lamps.value = night ? 0.045 : 1
+    passenger.color.setHex(night ? 0x714939 : 0xffffff)
     glow.color.setHex(night ? 0x52201b : 0xffffff)
     glass.color.setHex(night ? 0x24404b : 0xffffff)
     shaft.color.setHex(night ? 0x331e18 : 0xffffff)

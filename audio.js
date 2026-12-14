@@ -60,6 +60,49 @@ function voice(freq, end, duration, level, pan = 0, delay = 0, type = 'sine') {
   src.start(start)
   src.stop(start + duration)
 }
+// A rough, irregularly pulsed voice through two moving vocal resonances.
+// The peak of the close snarl lands with the jaw animation.
+function rasp(angry, pan) {
+  const start = ctx.currentTime,
+    peak = angry ? 0.45 : 0.27,
+    duration = angry ? 1.06 : 1.65
+  const throat = ctx.createOscillator(),
+    breath = ctx.createBufferSource()
+  const position = ctx.createStereoPanner(),
+    gain = ctx.createGain()
+  const pitch = (angry ? 68 : 41) + Math.random() * 26
+  position.pan.value = Math.max(-1, Math.min(1, pan))
+  gain.connect(position).connect(out)
+  throat.type = 'sawtooth'
+  breath.buffer = noise
+  const air = ctx.createGain()
+  air.gain.value = 0.52
+  breath.connect(air)
+  const level = angry ? 0.39 : 0.17
+  gain.gain.setValueAtTime(0.0001, start)
+  for (let t = 0.027; t < duration; t += 0.027) {
+    const arc = t < peak ? 0.26 + (0.74 * t) / peak : Math.pow(1 - (t - peak) / (duration - peak), 2)
+    const flutter = 0.63 + 0.19 * Math.sin(t * 89) + Math.random() * 0.18
+    gain.gain.linearRampToValueAtTime(level * arc * flutter, start + t)
+    throat.frequency.linearRampToValueAtTime(pitch * (0.59 + 0.62 * arc + 0.16 * Math.random()), start + t)
+  }
+  gain.gain.linearRampToValueAtTime(0, start + duration)
+  for (const f of [425, 1190]) {
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = f === 425 ? 2.9 : 5
+    filter.frequency.setValueAtTime(f * 0.62, start)
+    filter.frequency.linearRampToValueAtTime(f * (angry ? 1.54 : 1), start + peak)
+    filter.frequency.exponentialRampToValueAtTime(f * 0.51, start + duration)
+    throat.connect(filter)
+    air.connect(filter)
+    filter.connect(gain)
+  }
+  for (const source of [throat, breath]) {
+    source.start(start)
+    source.stop(start + duration)
+  }
+}
 export function sound(key, pan = 0) {
   if (!ctx || !prefs.sound) return
   const hiss = (f, e, t, v) => voice(f, e, t, v, pan, 0, 'noise')
@@ -138,11 +181,10 @@ export function sound(key, pan = 0) {
       break
     case 'snarl':
     case 'groan': {
-      const angry = key === 'snarl',
-        f = angry ? 164 : 83 + Math.random() * 32
-      hiss(angry ? 1200 : 490, 120, 1.42, angry ? 0.53 : 0.3)
-      for (const n of [1, 1.04, 1.51])
-        voice(f * n, f * 0.45, 1.36, angry ? 0.096 : 0.049, pan, 0.04, 'triangle')
+      const angry = key === 'snarl'
+      rasp(angry, pan)
+      hiss(angry ? 1200 : 490, 120, 1.24, angry ? 0.31 : 0.14)
+      voice(angry ? 98 : 72, 35, 1.26, angry ? 0.17 : 0.067, pan, 0.04)
       break
     }
     case 'switch':

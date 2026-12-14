@@ -58,26 +58,30 @@ function billboard(w, h, width, height) {
     m.name = key
     const c = map.image.getContext('2d')
     c.clearRect(0, 0, width, height)
-    c.fillStyle = '#051215ef'
-    c.fillRect(0, 0, width, height)
+    const inset = lines.length === 1 ? height * 0.29 : 0
+    c.fillStyle = '#051215c8'
+    c.fillRect(0, inset, width, height - 2 * inset)
     c.fillStyle = '#ed3d25'
-    c.fillRect(0, 0, width, 7)
+    c.fillRect(0, inset, width, 5)
     c.textAlign = 'center'
     c.textBaseline = 'middle'
     lines.forEach((l, i) => {
       c.fillStyle = i ? '#f4fcfc' : '#8dfff4'
-      c.font = 'bold ' + Math.floor((height / (lines.length + 1)) * 0.76) + 'px Inter, sans-serif'
+      c.font = 'bold ' + Math.floor((height / Math.max(3, lines.length + 1)) * 0.76) + 'px Inter, sans-serif'
       c.fillText(l, width / 2, (height * (i + 1)) / (lines.length + 1), width * 0.94)
     })
     map.needsUpdate = true
   }
 }
 async function init() {
-  const [mats, outfit, velvet, film] = await Promise.all([
+  const [mats, outfit, velvet, film, faces, tatters, rain] = await Promise.all([
     atlas('surfaces'),
     atlas('uniform'),
     atlas('velvet'),
     new T.TextureLoader().loadAsync('./assets/reel.webp'),
+    new T.TextureLoader().loadAsync('./assets/revenants.webp'),
+    new T.TextureLoader().loadAsync('./assets/tatters.webp'),
+    atlas('rain'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -85,8 +89,8 @@ async function init() {
   renderer.xr.setReferenceSpaceType('local-floor')
   resize()
   film.colorSpace = T.SRGBColorSpace
-  stage = station(scene, mats, outfit, velvet, film)
-  crowd = infected(scene, outfit, mats[3])
+  stage = station(scene, mats, outfit, velvet, film, rain)
+  crowd = infected(scene, faces, tatters)
   actionFX = encounters(scene)
   device = emitter(scene, mats, outfit)
   torch = new T.SpotLight(0xfff1da, 39, 20, 0.36, 0.83, 1.45)
@@ -109,7 +113,7 @@ async function init() {
     new T.MeshBasicMaterial({ color: 0x8effff, depthTest: false }),
   )
   aimDot.renderOrder = 5
-  panels = [billboard(0.36, 0.14, 640, 234), billboard(1.22, 0.39, 1024, 310)]
+  panels = [billboard(0.264, 0.105, 640, 234), billboard(1.17, 0.35, 1024, 310)]
   const mask = texture(256, 256, (c) => {
     const g = c.createRadialGradient(128, 128, 43, 128, 128, 128)
     g.addColorStop(0, 'rgba(0,0,0,0)')
@@ -503,7 +507,7 @@ function draw() {
     charge = Math.sin((s.reload / 1.28) * Math.PI)
   tension(s, forward)
   stage(s)
-  crowd(s)
+  crowd(s, eye)
   actionFX(s, eye)
   const obj = device.root
   obj.position.copy(origin)
@@ -529,8 +533,9 @@ function draw() {
   if (s.reload) device.glow.color.setHex(0xff5022)
   flash.color.setHex(color)
   bolt.material.color.setHex(color)
-  torch.intensity = s.dark ? 61 : 39
+  torch.intensity = s.dark ? 47 : 31
   torch.position.copy(eye).addScaledVector(forward, -2.72)
+  torch.position.y += 0.34
   torch.target.position.copy(eye).add(forward)
   flash.position.copy(obj.localToWorld(V(0, 0, -0.32)))
   flash.intensity = recoil * 6
@@ -602,11 +607,16 @@ function draw() {
     vrMask.material.opacity = s.hurt || 0.7
     const wrist = hands.left?.hand,
       loc = wrist?.visible
-        ? wrist.getWorldPosition(V()).add(V(0, 0.12, 0))
+        ? wrist.getWorldPosition(V()).add(V(0, 0.046, 0))
         : eye
             .clone()
             .addScaledVector(forward, 0.7)
             .add(V(0, -0.23, 0))
+    // Keep a raised hand's readout below the line of sight.
+    if (wrist?.visible) {
+      const distance = loc.distanceTo(eye)
+      loc.y = Math.min(loc.y, eye.y + (forward.y - 0.27) * distance)
+    }
     panels[0](
       ...loc.toArray(),
       playing()
@@ -624,7 +634,7 @@ function draw() {
     const center = eye.clone().addScaledVector(forward, 1.72)
     panels[1](
       center.x,
-      center.y - (playing() ? 0.46 : 0),
+      center.y - (playing() ? 0.69 : 0),
       center.z,
       playing()
         ? msg
