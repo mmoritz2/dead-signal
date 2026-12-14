@@ -6,6 +6,7 @@ import { station } from './station.js'
 import { atlas, texture, V, mesh, group } from './geometry.js'
 import { infected } from './actors.js'
 import { emitter } from './arsenal.js'
+import { handling } from './handling.js'
 import * as G from './survival.js'
 
 const canvas = $('world'),
@@ -13,7 +14,21 @@ const canvas = $('world'),
   rig = group(scene),
   cam = new T.PerspectiveCamera(72, 1, 0.035, 75)
 rig.add(cam)
-let actionFX, renderer, s, session, stage, crowd, device, torch, flash, bolt, shock, panels, aimDot, vrMask
+let actionFX,
+  renderer,
+  s,
+  session,
+  stage,
+  crowd,
+  device,
+  held,
+  torch,
+  flash,
+  bolt,
+  shock,
+  panels,
+  aimDot,
+  vrMask
 let yaw = 0,
   pitch = 0,
   trigger = false,
@@ -95,6 +110,7 @@ async function init() {
   crowd = infected(scene, faces, tatters)
   actionFX = encounters(scene)
   device = emitter(scene, mats, outfit)
+  held = handling(scene, device, outfit)
   torch = new T.SpotLight(0xfff1da, 39, 20, 0.36, 0.83, 1.45)
   flash = new T.PointLight(0x4affee, 0, 3)
   scene.add(torch, torch.target, flash)
@@ -131,12 +147,15 @@ async function init() {
   vrMask.renderOrder = 7
   for (let i = 0; i < 2; i++) {
     const hand = renderer.xr.getController(i)
-    rig.add(hand)
+    const grip = renderer.xr.getControllerGrip(i)
+    rig.add(hand, grip)
     hand.addEventListener('connected', (e) => {
-      hands[e.data.handedness] = { hand, source: e.data, buttons: [] }
+      hands[e.data.handedness] = { hand, grip, source: e.data, buttons: [], squeeze: false }
     })
     hand.addEventListener('disconnected', (e) => {
       delete hands[e.data.handedness]
+      if (e.data.handedness === 'right') trigger = false
+      held.cancel()
     })
     hand.addEventListener('selectstart', (e) => {
       if (!s) return
@@ -154,8 +173,12 @@ async function init() {
       if (e.data.handedness === 'right') trigger = false
     })
     hand.addEventListener('squeezestart', (e) => {
-      if (e.data.handedness === 'left') pause()
-      else if (playing()) G.use(s)
+      if (e.data.handedness === 'left') {
+        if (hands.left) hands.left.squeeze = true
+      } else if (playing()) G.use(s)
+    })
+    hand.addEventListener('squeezeend', (e) => {
+      if (e.data.handedness === 'left' && hands.left) hands.left.squeeze = false
     })
   }
   renderer.setAnimationLoop(frame)
@@ -188,6 +211,8 @@ let building
 const ready = () => (building ??= init())
 function reset() {
   s = G.create(emit)
+  s.manualCells = !!session
+  held.reset(s)
   yaw = pitch = vx = vz = 0
   trigger = false
   keys.clear()
@@ -248,7 +273,7 @@ $('vr').onclick = async () => {
   if (!navigator.xr || !(await navigator.xr.isSessionSupported('immersive-vr').catch(() => false))) {
     show(
       'Enter VR',
-      '<p>Open the game over HTTPS in a WebXR headset browser, or connect a PC VR headset and open this local preview in a WebXR browser.</p><p>Use both tracked controllers. Left stick moves, right stick turns, right trigger fires. Press left grip to pause.</p>',
+      '<p>Open the game over HTTPS in a WebXR headset browser, or connect a PC VR headset and open this local preview in a WebXR browser.</p><p>Use both tracked controllers. Left stick moves, right stick turns, right trigger fires. Hold left grip at the front to steady the gun. Press B to pause.</p>',
       [['Play on desktop', () => $('start').click()]],
     )
     return
@@ -438,13 +463,14 @@ function pose() {
   if (h?.visible) {
     h.getWorldPosition(origin)
     h.getWorldDirection(ray).negate()
+    held.aim(hands, origin, ray)
   } else {
     origin.copy(eye)
     ray.copy(forward)
   }
 }
 function fire() {
-  if (playing()) {
+  if (playing() && (!session || (hands.right?.hand.visible && held.mode !== 'seating'))) {
     pose()
     G.shoot(s, origin, ray)
   }
@@ -472,7 +498,12 @@ function input() {
     const swap = left?.buttons[4]?.pressed
     if (swap && !hands.left.buttons[4] && playing()) G.swap(s)
     if (hands.left) hands.left.buttons[4] = swap
-    if (right?.buttons[5]?.pressed && !playing()) session.end()
+    const back = right?.buttons[5]?.pressed
+    if (back && !hands.right.buttons[5]) {
+      if (playing()) pause()
+      else session.end()
+    }
+    if (hands.right) hands.right.buttons[5] = back
   } else {
     vx = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
     vz = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'))
@@ -513,7 +544,8 @@ function draw() {
   actionFX(s, eye)
   const obj = device.root
   obj.position.copy(origin)
-  if (session && hands.right?.hand.visible) hands.right.hand.getWorldQuaternion(obj.quaternion)
+  obj.visible = !session || !!hands.right?.hand.visible
+  if (session && hands.right?.hand.visible) obj.quaternion.copy(held.rotation)
   else {
     cam.getWorldQuaternion(obj.quaternion)
     obj.translateX(0.17)
@@ -527,13 +559,14 @@ function draw() {
   if (!session) obj.position.lerp(eye, 1 - tuck)
   obj.scale.setScalar(session ? 0.66 : 0.78 * tuck)
   if (session) {
-    obj.translateZ(-0.115)
     // Keep the controller's targeting ray above the silhouette of the prop.
     obj.translateY(-0.063)
   }
-  obj.translateZ(recoil * 0.26)
-  obj.rotateX(recoil * 0.74 - charge * 0.85)
+  const kick = recoil * (1 - held.blend * 0.56)
+  obj.translateZ(kick * 0.26)
+  obj.rotateX(kick * 0.74 - charge * (session ? 0.23 : 0.85))
   device.update(s, recoil, charge)
+  held.draw(s, hands, trigger)
   const color = s.effects.surge ? 0xffa924 : G.guns[s.gun].color
   flash.color.setHex(color)
   bolt.material.color.setHex(color)
@@ -585,21 +618,25 @@ function draw() {
         ' • ' +
         (Math.abs(angle) > 2.5 ? 'Behind' : angle > 0.4 ? 'Right' : angle < -0.4 ? 'Left' : 'Ahead')
       : ''
+  const vrHint = session ? held.hint(s) : ''
   const msg = danger
     ? 'Move out of the red circle!'
-    : s.timer
-      ? s.msg
-      : a
-        ? (a.lock ? '' : session ? 'GRIP  ·  ' : '[E]  ') + a.label
-        : locate ||
-          (!session && s.time < 5 && !s.kills
-            ? 'Left click • Fire    /    Hold right + drag • Look    /    Q • 180°'
-            : '')
+    : vrHint && (!s.ammo || held.mode === 'carrying')
+      ? vrHint
+      : s.timer
+        ? s.msg
+        : a
+          ? (a.lock ? '' : session ? 'GRIP  ·  ' : '[E]  ') + a.label
+          : vrHint ||
+            locate ||
+            (!session && s.time < 5 && !s.kills
+              ? 'Left click • Fire    /    Hold right + drag • Look    /    Q • 180°'
+              : '')
   const round = 'ROUND ' + pad(s.round),
     ammo = s.effects.surge ? '∞' : s.reload ? 'CHARGING' : pad(s.ammo) + ' / ' + s.capacity,
     wave = s.shock ? 'PULSE ' + Math.ceil(s.shock) + 's' : 'PULSE READY'
   const remaining = (s.rest ? 'Intermission' : s.pending + s.mobs.length + ' infected') + ' • ' + G.room(s.p)
-  aimDot.visible = !!session && playing()
+  aimDot.visible = !!session && playing() && obj.visible
   vrMask.visible = !!session && (s.hurt > 0 || (prefs.comfort && walking && playing()))
   if (session) {
     aimDot.position.copy(origin).addScaledVector(ray, contact.length - 0.02)
@@ -609,21 +646,22 @@ function draw() {
     cam.getWorldQuaternion(vrMask.quaternion)
     vrMask.material.color.setHex(s.hurt ? 0xb91a09 : 0x000000)
     vrMask.material.opacity = s.hurt || 0.7
-    const wrist = hands.left?.hand,
-      loc = wrist?.visible
-        ? wrist.getWorldPosition(V()).add(V(0, 0.046, 0))
-        : eye
-            .clone()
-            .addScaledVector(forward, 0.7)
-            .add(V(0, -0.23, 0))
-    // Keep a raised hand's readout below the line of sight.
-    if (wrist?.visible) {
-      const distance = loc.distanceTo(eye)
-      loc.y = Math.min(loc.y, eye.y + (forward.y - 0.27) * distance)
+    const wrist = hands.left?.hand
+    const rightAxis = V(1, 0, 0).applyQuaternion(cam.getWorldQuaternion(new T.Quaternion()))
+    const vertical = V().crossVectors(rightAxis, forward)
+    const loc = eye
+      .clone()
+      .addScaledVector(forward, 0.68)
+      .addScaledVector(rightAxis, -0.46)
+      .addScaledVector(vertical, 0.205)
+    // Let the panel follow a lowered wrist, leaving the workspace clear for both hands.
+    if (wrist?.visible && held.mode === 'free') {
+      const relative = wrist.getWorldPosition(V()).sub(eye)
+      loc.addScaledVector(vertical, T.MathUtils.clamp(relative.dot(vertical) * 0.24, -0.09, 0.045))
     }
     panels[0](
       ...loc.toArray(),
-      playing()
+      playing() && held.mode !== 'carrying' && held.mode !== 'seating'
         ? [
             round + '   ' + s.hp + ' HP   ' + s.scrap + ' SCRAP',
             G.guns[s.gun].name + '  ' + ammo + '    ' + wave,
@@ -701,6 +739,7 @@ function update(sec) {
   }
   input()
   pose()
+  if (session) held.update(s, hands, eye, forward, Math.min(0.1, sec))
   while (sec > 0) {
     const dt = Math.min(sec, 1 / 60)
     step(dt)
@@ -726,6 +765,7 @@ window.render_game_to_text = () =>
           mode: s.mode,
           xr: !!session,
           controllers: Object.keys(hands),
+          handling: session ? held.status() : null,
           axes: 'metres +x east, -z north',
           player: s.p,
           room: G.room(s.p),

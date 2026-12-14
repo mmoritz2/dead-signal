@@ -1,6 +1,7 @@
 import * as T from './assets/three.module.min.js'
 import { Batch, group, mesh, lit, neon, texture, V, gradient } from './geometry.js'
 import { guns } from './survival.js'
+import { glove } from './gloves.js'
 
 // Rounded housings made from a grid with extra vertices only at the edges.
 function casing(w, h, d, r) {
@@ -35,6 +36,8 @@ const designs = {
   siphon: [0.356, 0.052, 0xc64d57],
 }
 const library = new WeakMap()
+export const braceZ = (id) => -(designs[id][0] * 0.69)
+export const cellX = (id) => -designs[id][1] - 0.044
 function build(alloy, id) {
   const [length, width, tint] = designs[id],
     H = Math.PI / 2,
@@ -55,6 +58,13 @@ function build(alloy, id) {
   const halo = (m, c, x, y, z, r, d) => b.add(m, c, new T.TorusGeometry(r, d, 6, 24), x, y, z)
   panel(grip, W, 0, -0.094, 0.058, 0.065, 0.167, 0.076, 0.012, -0.25)
   panel(trim, dark, 0, -0.16, 0.075, 0.077, 0.037, 0.089, 0.008, -0.25)
+  const brace = braceZ(id)
+  panel(grip, W, 0, -0.102, brace, 0.056, 0.178, 0.065, 0.014)
+  for (const y of [-0.174, -0.06]) {
+    panel(trim, dark, 0, y, brace, 0.065, 0.019, 0.079)
+    b.box(glow, W, 0, y + 0.009, brace, 0.063, 0.004, 0.075)
+  }
+  for (let i = 0; i < 4; i++) panel(grip, 0x979da2, 0, -0.085 - i * 0.022, brace, 0.059, 0.012, 0.069, 0.004)
   panel(shell, W, 0, -0.034, 0.012, width * 2, 0.065, 0.196, 0.009)
   panel(trim, dark, 0, 0.005, 0.012, width * 2.14, 0.094, 0.205, 0.013)
   panel(shell, W, 0, 0.015, -0.007, width * 2, 0.099, 0.209, 0.012)
@@ -154,45 +164,17 @@ function build(alloy, id) {
   return { base, glow }
 }
 
-function glove(parent, alloy) {
-  const b = new Batch(),
-    leather = lit(alloy[3], { specular: 0x222226, shininess: 13 }),
-    patch = lit(alloy[2]),
-    W = 0xffffff
-  b.ball(leather, W, 0.024, -0.092, 0.093, 0.053, 0.067, 0.068, 16)
-  for (let i = 0; i < 4; i++) {
-    const y = -0.064 - 0.022 * i
-    b.ball(leather, W, -0.003, y, 0.017, 0.057, 0.014, 0.022)
-    b.ball(leather, W, -0.041, y, 0.037, 0.016, 0.014, 0.034)
-  }
-  b.add(
-    leather,
-    W,
-    new T.SphereGeometry(1, 14, 9).scale(0.019, 0.023, 0.061),
-    -0.04,
-    -0.064,
-    0.083,
-    -0.33,
-    -0.18,
-    0,
-  )
-  b.add(patch, 0xa6a6a6, casing(0.036, 0.052, 0.072, 0.012), 0.062, -0.091, 0.092, -0.25, 0, -0.22)
-  b.add(leather, W, new T.CylinderGeometry(0.052, 0.059, 0.128, 18), 0.029, -0.144, 0.158, 2.15)
-  b.cyl(patch, 0x919293, 0.029, -0.146, 0.161, 0.061, 0.059, 2.15)
-  for (const z of [0.136, 0.186]) b.cyl(leather, W, 0.029, -0.144 - (z - 0.158) * 0.63, z, 0.063, 0.008, 2.15)
-  b.add(patch, 0x80736c, casing(0.024, 0.042, 0.048, 0.006), -0.027, -0.144, 0.163, 0.55)
-  b.add(leather, 0x292a30, new T.CylinderGeometry(0.05, 0.057, 0.024, 18), 0.029, -0.178, 0.212, 2.15)
-  b.build(parent)
-}
-
 export function emitter(parent, maps, alloy, held = true) {
   const root = group(parent),
     glow = neon(),
     cache = library.get(alloy) || {}
   library.set(alloy, cache)
-  let active, core, last, model, screen
+  let active, core, last, model, screen, right
   if (held) {
-    glove(root, alloy)
+    right = glove(root, alloy)
+    right.root.scale.setScalar(1 / 0.66)
+    right.root.position.set(0, -0.119, 0.061)
+    right.root.rotation.x = -0.16
     screen = texture(256, 160, () => {})
     const panel = mesh(
       root,
@@ -265,5 +247,5 @@ export function emitter(parent, maps, alloy, held = true) {
     screen.needsUpdate = true
   }
   configure('arc')
-  return { root, glow, configure, update, tip: () => V(0, 0.005, -designs[active][0] - 0.04) }
+  return { root, glow, right, configure, update, tip: () => V(0, 0.005, -designs[active][0] - 0.04) }
 }

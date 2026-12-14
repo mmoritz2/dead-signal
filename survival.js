@@ -145,7 +145,7 @@ export function swap(s) {
   s.ammo = s.savedAmmo
   s.savedAmmo = ammo
   s.spare = prev
-  if (!s.ammo) reload(s)
+  if (!s.ammo && !s.manualCells) reload(s)
   s.emit('switch')
 }
 function acquire(s, id) {
@@ -260,6 +260,7 @@ export function create(emit = () => {}, random = Math.random) {
     pulseFx: 0,
     scrap: 0,
     ammo: 12,
+    manualCells: false,
     capacity: 12,
     gate: false,
     power: false,
@@ -467,6 +468,14 @@ export function reload(s) {
     s.emit('reload')
   }
 }
+export function seatCell(s) {
+  if (!s.manualCells || s.mode !== 'playing' || s.reload || s.ammo >= s.capacity || s.effects.surge)
+    return false
+  s.ammo = s.capacity
+  s.fire = Math.max(0.12, s.fire)
+  s.emit('charged')
+  return true
+}
 export function rush(s) {
   if (s.mode !== 'playing' || s.rest <= 0.001) return
   const bonus = Math.ceil(s.rest) * 50
@@ -648,7 +657,7 @@ export function shoot(s, o, d) {
   s.fire = spec.delay * (s.effects.surge ? 0.66 : 1)
   s.blast = 0.205
   if (!s.effects.surge) s.ammo--
-  if (!s.ammo) reload(s)
+  if (!s.ammo && !s.manualCells) reload(s)
   const { length, target, critical } = trace(s, o, d)
   s.emit('fire', { x: o.x + d.x * length, y: o.y + d.y * length, z: o.z + d.z * length })
   if (target) {

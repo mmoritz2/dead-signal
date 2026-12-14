@@ -104,9 +104,12 @@ $('help').onclick = () =>
       row('Move / Snap turn', 'Left / Right stick') +
       row('Aim & fire', 'Right trigger') +
       row('Shockwave', 'Left trigger') +
-      row('Recharge / Swap / Use', 'A / X / Right grip') +
+      row('Two hands', 'Hold left grip at front') +
+      row('Manual recharge', 'Left grip at left hip') +
+      '<p>Keep holding the glowing cell and bring it to the lit socket on the side. It clicks into place. A dropped cell returns to your hip.</p>' +
+      row('Assist / Swap / Use', 'A / X / Right grip') +
       row('Call next round early', 'Y') +
-      row('Pause / Resume', 'Left grip') +
+      row('Pause / Resume', 'B / Right trigger') +
       '<p>Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Mystery boxes cost 200 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
   )
 $('settings').onclick = () => {

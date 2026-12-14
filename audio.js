@@ -200,6 +200,23 @@ export function sound(key, pan = 0) {
       hiss(900, 110, 0.28, 0.53)
       voice(880, key === 'kill' ? 1400 : 310, 0.1, 0.1, pan)
       break
+    case 'grasp':
+      hiss(940, 110, 0.12, 0.22)
+      voice(166, 73, 0.11, 0.12)
+      break
+    case 'cell':
+      voice(452, 680, 0.19, 0.12)
+      hiss(1200, 230, 0.16, 0.22)
+      break
+    case 'eject':
+      hiss(2450, 240, 0.32, 0.26)
+      voice(523, 134, 0.28, 0.12)
+      break
+    case 'charged':
+      hiss(1850, 78, 0.23, 0.38)
+      voice(140, 51, 0.22, 0.23)
+      voice(560, 1040, 0.29, 0.12, 0, 0.054)
+      break
     case 'reload':
       voice(160, 970, 1.3, 0.13)
       voice(930, 930, 0.22, 0.14, 0, 1.22)
