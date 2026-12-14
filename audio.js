@@ -149,14 +149,10 @@ export function sound(key, pan = 0) {
       }
       break
     case 'volt':
-      hiss(4630, 314, 0.27, 0.58)
-      voice(1190, 64, 0.28, 0.16, 0, 0, 'sawtooth')
-      voice(139, 41, 0.34, 0.41)
-      break
     case 'rime':
-      hiss(3200, 720, 0.18, 0.27)
-      voice(610, 1660, 0.2, 0.089)
-      voice(246, 58, 0.21, 0.25)
+      hiss(4050, 270, 0.23, 0.57)
+      voice(key === 'volt' ? 159 : 211, 39, 0.3, 0.42)
+      voice(2330, 130, 0.35, 0.18, pan, 0.06, 'noise')
       break
     case 'shatter':
       for (const f of [1100, 1580, 1920, 2510]) voice(f, f * 0.62, 0.47, 0.05, pan, 0.065 * Math.random())
@@ -179,8 +175,8 @@ export function sound(key, pan = 0) {
       voice(129, 34, 0.97, 0.57)
       break
     case 'phantom':
-      voice(860, 67, 0.34, 0.16, pan, 0, 'triangle')
-      voice(160, 550, 0.29, 0.12)
+      hiss(2400, 340, 0.15, 0.36)
+      voice(162, 51, 0.19, 0.31)
       break
     case 'step':
       hiss(290, 90, 0.21, 0.16)
@@ -204,22 +200,27 @@ export function sound(key, pan = 0) {
       hiss(940, 110, 0.12, 0.22)
       voice(166, 73, 0.11, 0.12)
       break
-    case 'cell':
-      voice(452, 680, 0.19, 0.12)
-      hiss(1200, 230, 0.16, 0.22)
+    case 'magazine':
+      hiss(1130, 280, 0.2, 0.37)
+      voice(212, 101, 0.092, 0.13)
       break
     case 'eject':
-      hiss(2450, 240, 0.32, 0.26)
-      voice(523, 134, 0.28, 0.12)
+      hiss(3420, 190, 0.12, 0.44)
+      voice(231, 64, 0.105, 0.16)
+      voice(2120, 540, 0.12, 0.21, pan, 0.075, 'noise')
       break
-    case 'charged':
-      hiss(1850, 78, 0.23, 0.38)
-      voice(140, 51, 0.22, 0.23)
-      voice(560, 1040, 0.29, 0.12, 0, 0.054)
+    case 'clatter':
+      for (const t of [0, 0.081, 0.13]) voice(3260, 362, 0.1, 0.26 - t, pan, t, 'noise')
+      break
+    case 'insert':
+      hiss(1050, 145, 0.14, 0.48)
+      voice(165, 51, 0.16, 0.31)
+      voice(3800, 510, 0.084, 0.42, pan, 0.057, 'noise')
+      voice(774, 392, 0.065, 0.09, pan, 0.06)
       break
     case 'reload':
-      voice(160, 970, 1.3, 0.13)
-      voice(930, 930, 0.22, 0.14, 0, 1.22)
+      for (const t of [0, 0.11, 0.63, 0.92, 1.1]) voice(2400, 180, 0.19, 0.41, pan, t, 'noise')
+      voice(156, 69, 0.18, 0.27, pan, 1.1)
       break
     case 'hurt':
       hiss(540, 65, 0.75, 0.8)

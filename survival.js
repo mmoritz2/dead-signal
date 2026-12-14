@@ -90,7 +90,7 @@ export const reels = [
   { x: 12.9, z: -13.25, room: 'Projection' },
 ]
 export const powers = {
-  surge: { name: 'Overdrive', color: 0xffaa26, duration: 12, detail: 'Unlimited charge' },
+  surge: { name: 'Overdrive', color: 0xffaa26, duration: 12, detail: 'Unlimited ammo' },
   freeze: { name: 'Time stop', color: 0x5aefff, duration: 6, detail: 'Infected frozen' },
   shield: { name: 'Shield', color: 0x59ff96, duration: 10, detail: 'Damage blocked' },
 }
@@ -133,6 +133,7 @@ function syncDoors(s) {
 function equip(s, id) {
   s.gun = id
   s.capacity = guns[id].capacity + (s.boost ? 6 : 0)
+  s.magazine = true
   s.ammo = s.capacity
   s.reload = 0
   message(s, guns[id].name + ' equipped', 2)
@@ -140,18 +141,22 @@ function equip(s, id) {
 export function swap(s) {
   if (!s.spare || s.mode !== 'playing') return
   const prev = s.gun,
-    ammo = s.ammo
+    ammo = s.ammo,
+    magazine = s.magazine
   equip(s, s.spare)
   s.ammo = s.savedAmmo
+  s.magazine = s.savedMagazine
+  s.savedMagazine = magazine
   s.savedAmmo = ammo
   s.spare = prev
-  if (!s.ammo && !s.manualCells) reload(s)
+  if (!s.ammo && !s.manualMagazines) reload(s)
   s.emit('switch')
 }
 function acquire(s, id) {
   if (s.gun !== id) {
     s.spare = s.gun
     s.savedAmmo = s.ammo
+    s.savedMagazine = s.magazine
   }
   equip(s, id)
 }
@@ -260,7 +265,9 @@ export function create(emit = () => {}, random = Math.random) {
     pulseFx: 0,
     scrap: 0,
     ammo: 12,
-    manualCells: false,
+    manualMagazines: false,
+    magazine: true,
+    savedMagazine: true,
     capacity: 12,
     gate: false,
     power: false,
@@ -452,9 +459,10 @@ export function use(s) {
   if (a.key === 'boost') {
     s.boost = true
     s.capacity += 6
+    s.magazine = true
     s.ammo = s.capacity
     s.reload = 0
-    message(s, 'Double damage • cell expanded')
+    message(s, 'Double damage • larger magazines')
   }
   if (a.key === 'exit') {
     s.mode = 'escaped'
@@ -468,12 +476,23 @@ export function reload(s) {
     s.emit('reload')
   }
 }
-export function seatCell(s) {
-  if (!s.manualCells || s.mode !== 'playing' || s.reload || s.ammo >= s.capacity || s.effects.surge)
-    return false
-  s.ammo = s.capacity
+function canChange(s) {
+  return s.manualMagazines && s.mode === 'playing' && !s.reload && !s.effects.surge
+}
+export function takeMagazine(s) {
+  if (!canChange(s) || !s.magazine) return null
+  const remaining = s.ammo
+  s.magazine = false
+  s.ammo = 0
+  s.emit('eject')
+  return remaining
+}
+export function seatMagazine(s, remaining = s.capacity) {
+  if (!canChange(s) || s.magazine || remaining <= 0) return false
+  s.magazine = true
+  s.ammo = Math.min(remaining, s.capacity)
   s.fire = Math.max(0.12, s.fire)
-  s.emit('charged')
+  s.emit('insert')
   return true
 }
 export function rush(s) {
@@ -569,6 +588,7 @@ function loot(s, dt) {
     const info = powers[drop.type]
     s.effects[drop.type] = info.duration
     if (drop.type === 'surge') {
+      s.magazine = true
       s.ammo = s.capacity
       s.reload = 0
     }
@@ -657,7 +677,7 @@ export function shoot(s, o, d) {
   s.fire = spec.delay * (s.effects.surge ? 0.66 : 1)
   s.blast = 0.205
   if (!s.effects.surge) s.ammo--
-  if (!s.ammo && !s.manualCells) reload(s)
+  if (!s.ammo && !s.manualMagazines) reload(s)
   const { length, target, critical } = trace(s, o, d)
   s.emit('fire', { x: o.x + d.x * length, y: o.y + d.y * length, z: o.z + d.z * length })
   if (target) {
@@ -740,7 +760,10 @@ export function tick(s, dt) {
   }
   if (s.reload) {
     s.reload = Math.max(0, s.reload - dt)
-    if (!s.reload) s.ammo = s.capacity
+    if (!s.reload) {
+      s.magazine = true
+      s.ammo = s.capacity
+    }
   }
   for (const m of s.dead) {
     m.down += dt

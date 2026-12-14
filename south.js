@@ -173,7 +173,7 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
       '#' + col.toString(16).padStart(6, '0'),
     )
     const aura = halo(x + 0.49 * Math.sin(angle), 1.54, z + 0.49 * Math.cos(angle), 3, col, 0.41)
-    resources.push({ id, prop, aura, col })
+    resources.push({ id, aura })
   }
   const cells = fuses.map(({ x, z }) => {
     const root = group(scene, x, 1.26, z),
@@ -219,9 +219,9 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
       root.position.y = 1.28 + Math.sin(s.time * 3) * 0.09
       root.rotation.set(0.24 * Math.cos(s.time * 2), s.time * 2, 0.34)
     })
-    for (const { prop, id, col, aura } of resources) {
+    for (const { id, aura } of resources) {
       const locked = id === 'siphon' && s.fuses.length < 2
-      prop.glow.color.setHex(locked ? 0x441513 : col)
+
       aura.material.opacity = locked ? 0.08 : 0.38 + 0.11 * Math.sin(s.time * 4)
     }
     steam.forEach((cloud, i) => {

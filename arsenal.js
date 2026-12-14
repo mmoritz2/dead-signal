@@ -1,6 +1,5 @@
 import * as T from './assets/three.module.min.js'
-import { Batch, group, mesh, lit, neon, texture, V, gradient } from './geometry.js'
-import { guns } from './survival.js'
+import { Batch, group, mesh, lit, texture, V, gradient } from './geometry.js'
 import { glove } from './gloves.js'
 
 // Rounded housings made from a grid with extra vertices only at the edges.
@@ -26,226 +25,273 @@ function casing(w, h, d, r) {
   return geo
 }
 
+// Original Ashford salvage set. All variants share the glove and pickup poses.
 const designs = {
-  arc: [0.224, 0.044, 0xb0bec4],
-  wraith: [0.42, 0.052, 0x93564a],
-  tempest: [0.358, 0.068, 0xd7863a],
-  phantom: [0.33, 0.052, 0x997ab9],
-  volt: [0.384, 0.049, 0xaec062],
-  rime: [0.395, 0.058, 0xcee5ec],
-  siphon: [0.356, 0.052, 0xc64d57],
+  arc: [0.212, 0.036, 0xadb4b8, 0x494f55, '04'],
+  wraith: [0.475, 0.043, 0x777d76, 0x4a5140, '17'],
+  tempest: [0.502, 0.049, 0x9f7854, 0x603625, '29'],
+  phantom: [0.39, 0.035, 0x6e7280, 0x30343c, '13'],
+  volt: [0.433, 0.042, 0xaf966b, 0x786341, '62'],
+  rime: [0.442, 0.044, 0xb9c3c0, 0x67787b, '81'],
+  siphon: [0.395, 0.043, 0x956158, 0x532c26, '07'],
 }
 const library = new WeakMap()
-export const braceZ = (id) => -(designs[id][0] * 0.69)
-export const cellX = (id) => -designs[id][1] - 0.044
+export const braceZ = (id) => -Math.max(0.209, designs[id][0] * 0.68)
+export const magPose = (id) => V(0, -0.159, id === 'arc' ? -0.075 : -0.117)
+const coal = 0x24282b,
+  gunmetal = 0x646b73,
+  worn = 0xbcc2bf,
+  H = Math.PI / 2
+const bevel =
+  (b) =>
+  (m, c, x, y, z, w, h, d, r = 0.005, rx = 0, rz = 0) =>
+    b.add(m, c, casing(w, h, d, Math.min(r, w * 0.42, h * 0.42, d * 0.42)), x, y, z, rx, 0, rz, 0.145)
+
+// Baked ribs, worn tape and a raised base. The same mesh is used on the
+// display racks, in the player's hand, in the pouch and during a drop.
+const magazines = new WeakMap()
+export function magazine(parent, alloy) {
+  if (!magazines.has(alloy)) {
+    const model = new T.Group(),
+      b = new Batch(),
+      panel = bevel(b)
+    const steel = lit(alloy[1], { shininess: 34, specular: 0x42484b }),
+      rubber = lit(alloy[2])
+    panel(steel, 0x53595d, 0, 0, 0, 0.039, 0.15, 0.062, 0.005)
+    panel(steel, 0x909596, 0, 0.068, 0, 0.041, 0.017, 0.063, 0.003)
+    panel(rubber, 0x626263, 0, -0.075, 0, 0.048, 0.014, 0.069, 0.004)
+    panel(steel, 0xada075, 0, -0.052, 0, 0.042, 0.018, 0.065, 0.0015, -0.045)
+    panel(steel, 0x958762, 0, -0.062, 0, 0.0425, 0.005, 0.066, 0.001, -0.045)
+    for (const side of [-1, 1]) {
+      for (const z of [-0.016, 0, 0.016]) {
+        panel(steel, 0x777d7e, 0.019 * side, 0.005, z, 0.006, 0.091, 0.008, 0.003)
+        b.box(steel, coal, 0.0222 * side, 0.005, z, 0.0005, 0.081, 0.002)
+      }
+      for (let i = 0; i < 4; i++)
+        b.cyl(steel, coal, 0.02 * side, 0.031 - i * 0.018, 0.024, 0.002, 0.002, 0, H, 8)
+      for (let j = -1; j <= 1; j++) b.box(steel, 0xa3a7a1, j * 0.009, -0.003, 0.031, 0.004, 0.079, 0.002)
+    }
+    panel(steel, coal, 0, 0.077, 0, 0.031, 0.003, 0.047, 0.001)
+    b.build(model)
+    magazines.set(alloy, model)
+  }
+  const root = group(parent)
+  root.add(magazines.get(alloy).clone())
+  return root
+}
+
+function marking(id) {
+  const code = designs[id][4]
+  const t = texture(512, 156, (c) => {
+    c.fillStyle = '#e4d8bb'
+    c.font = '62px Anton'
+    c.fillText('ASHFORD   /   ' + id.toUpperCase(), 12, 76, 480)
+    c.fillRect(12, 88, 478, 4)
+    c.font = 'bold 34px monospace'
+    c.fillText('A T R   -   ' + code + '   0' + code + '4', 16, 136)
+    c.globalCompositeOperation = 'destination-out'
+    for (let i = 0; i < 950; i++) c.fillRect((i * 97) % 512, (i * i * 17 + i) % 156, i % 13, 2)
+  })
+  t.anisotropy = 4
+  return new T.MeshPhongMaterial({ map: t, transparent: true, opacity: 0.67, depthWrite: false })
+}
 function build(alloy, id) {
-  const [length, width, tint] = designs[id],
-    H = Math.PI / 2,
-    W = 0xffffff
+  const [length, width, tint, paint] = designs[id]
+  const compact = id === 'arc',
+    twin = id === 'tempest',
+    wrap = id === 'siphon',
+    short = id === 'phantom'
   const base = new T.Group(),
-    core = group(base),
-    b = new Batch()
-  const shell = lit(alloy[0], { shininess: 38, specular: 0x536165 })
-  const trim = lit(alloy[1], { shininess: 48, specular: 0x636362 })
-  const grip = lit(alloy[2], { shininess: 9, specular: 0x141619 })
-  const glow = neon(),
-    dark = 0x343c46,
-    silver = 0xa4b7c5
-  glow.color.setHex(guns[id].color)
-  const panel = (m, c, x, y, z, w, h, d, r = 0.007, rx = 0, rz = 0) =>
-    b.add(m, c, casing(w, h, d, Math.min(r, w * 0.42, h * 0.42, d * 0.42)), x, y, z, rx, 0, rz)
-  const disc = (m, c, x, y, z, r, d) => b.cyl(m, c, x, y, z, r, d, H, 0, 18)
-  const halo = (m, c, x, y, z, r, d) => b.add(m, c, new T.TorusGeometry(r, d, 6, 24), x, y, z)
-  panel(grip, W, 0, -0.094, 0.058, 0.065, 0.167, 0.076, 0.012, -0.25)
-  panel(trim, dark, 0, -0.16, 0.075, 0.077, 0.037, 0.089, 0.008, -0.25)
-  const brace = braceZ(id)
-  panel(grip, W, 0, -0.102, brace, 0.056, 0.178, 0.065, 0.014)
-  for (const y of [-0.174, -0.06]) {
-    panel(trim, dark, 0, y, brace, 0.065, 0.019, 0.079)
-    b.box(glow, W, 0, y + 0.009, brace, 0.063, 0.004, 0.075)
+    upper = group(base),
+    b = new Batch(),
+    panel = bevel(b)
+  const blue = lit(alloy[0], { shininess: 41, specular: 0x555e66 })
+  const steel = lit(alloy[1], { shininess: 47, specular: 0x56575b })
+  const rubber = lit(alloy[2], { shininess: 9, specular: 0x141619 })
+  const leather = lit(alloy[3], { shininess: 19, specular: 0x272024 })
+  const tube = (m, c, x, y, z, r, d, n = 20) => b.cyl(m, c, x, y, z, r, d, H, 0, n)
+  const pin = (x, y, z, r) => {
+    b.cyl(steel, worn, x, y, z, r, 0.004, 0, H, 12)
+    b.cyl(blue, coal, x + Math.sign(x) * 0.002, y, z, r * 0.56, 0.002, 0, H, 6)
   }
-  for (let i = 0; i < 4; i++) panel(grip, 0x979da2, 0, -0.085 - i * 0.022, brace, 0.059, 0.012, 0.069, 0.004)
-  panel(shell, W, 0, -0.034, 0.012, width * 2, 0.065, 0.196, 0.009)
-  panel(trim, dark, 0, 0.005, 0.012, width * 2.14, 0.094, 0.205, 0.013)
-  panel(shell, W, 0, 0.015, -0.007, width * 2, 0.099, 0.209, 0.012)
-  panel(trim, silver, 0, 0.009, 0.104, 0.086, 0.077, 0.024, 0.009)
-  panel(grip, dark, 0, 0.01, 0.114, 0.079, 0.064, 0.012, 0.005)
-  panel(shell, W, 0, 0.049, 0.024, 0.062, 0.032, 0.123, 0.006)
+  // Tapered, stepped top silhouette with scraped corners and stamped side panels.
+  const w = width,
+    end = 0.164
+  panel(blue, compact ? tint : 0x949ca3, 0, 0.016, -0.026, w * 2, 0.082, end + 0.111, 0.011)
+  panel(blue, 0x6b7278, 0, 0.05, -0.025, w * 1.55, 0.027, end + 0.104, 0.007)
+  panel(steel, gunmetal, 0, 0.013, 0.111, w * 1.72, 0.066, 0.012, 0.006)
+  panel(blue, coal, 0, 0.012, 0.118, w * 1.42, 0.052, 0.005, 0.002)
+  for (let i = 0; i < 6; i++) b.box(blue, gunmetal, 0, -0.006 + i * 0.007, 0.121, w * 1.23, 0.002, 0.002)
+  tube(steel, 0x8a8882, 0, 0.018, 0.122, 0.011, 0.005)
+  tube(blue, coal, 0, 0.018, 0.125, 0.006, 0.002, 8)
   for (const a of [-1, 1]) {
-    panel(trim, tint, a * width, 0.004, 0.002, 0.017, 0.07, 0.186, 0.006)
-    panel(shell, W, a * (width + 0.007), 0.014, -0.016, 0.009, 0.048, 0.139, 0.004)
+    panel(steel, tint, a * w, 0.016, -0.061, 0.006, 0.051, 0.161, 0.003)
+    for (let i = 0; i < 8; i++) {
+      const z = 0.095 - i * 0.009
+      b.box(blue, 0x363b40, a * w, 0.015, z, 0.003, 0.056, 0.004, 0, 0, 0, -0.29)
+      b.box(steel, 0xb4b5ac, a * (w + 0.001), 0.015, z - 0.0025, 0.002, 0.054, 0.001, 0, 0, 0, -0.29)
+    }
+    for (const z of [0.012, -0.134]) pin(a * (w + 0.003), 0.014, z, 0.004)
+    b.box(steel, worn, a * (w - 0.006), 0.054, -0.032, 0.002, 0.002, 0.245)
+    panel(blue, gunmetal, a * 0.019, 0.071, 0.074, 0.022, 0.024, 0.036, 0.003, 0, -a * 0.1)
+    tube(steel, 0xe9dfc0, a * 0.017, 0.073, 0.093, 0.003, 0.002)
+  }
+  const stamp = marking(id)
+  for (const a of [-1, 1]) {
+    const label = mesh(upper, new T.PlaneGeometry(0.121, 0.037), stamp, (w + 0.0034) * a, 0.017, -0.059)
+    label.rotation.y = a * H
+  }
+  if (!compact && !twin) {
+    for (let i = 0; i < 13; i++) {
+      const z = 0.035 - i * 0.015
+      b.box(blue, 0x777d80, 0, 0.066, z, 0.058, 0.009, 0.009)
+      b.box(steel, worn, 0, 0.071, z + 0.003, 0.051, 0.001, 0.001)
+    }
+  }
+  if (id === 'rime') {
+    // Salt-worn light enamel and a short arched silhouette.
+    b.add(steel, 0xe2e3d7, new T.TorusGeometry(0.03, 0.006, 8, 24), 0, 0.091, -0.077)
+    for (const a of [-1, 1]) {
+      panel(steel, 0xcfd2c9, a * 0.032, 0.065, -0.077, 0.013, 0.047, 0.054)
+      panel(steel, 0xdadccf, a * w, 0.044, -0.029, 0.007, 0.01, 0.245)
+    }
+  }
+  if (id === 'wraith') {
+    const z = -0.044
+    for (const a of [-1, 1])
+      panel(blue, 0x777d81, a * 0.032, 0.091, z, 0.012, 0.052, 0.035, 0.004, 0, a * 0.095)
+    panel(blue, 0x777d81, 0, 0.116, z, 0.071, 0.012, 0.035)
+    panel(blue, coal, 0, 0.073, z, 0.078, 0.014, 0.056)
+  }
+  b.build(upper)
+  // Layered lower silhouette, hand-worn leather and cross-hatched rubber.
+  panel(blue, gunmetal, 0, -0.041, -0.029, 2 * w + 0.004, 0.044, 0.26, 0.008)
+  panel(rubber, 0xcccccc, 0, -0.11, 0.057, 0.059, 0.164, 0.073, 0.012, -0.22)
+  panel(blue, 0x878887, 0, -0.186, 0.077, 0.068, 0.022, 0.08, 0.006, -0.22)
+  panel(blue, gunmetal, 0, -0.095, -0.012, 0.019, 0.011, 0.088, 0.003)
+  panel(blue, gunmetal, 0, -0.074, -0.044, 0.02, 0.05, 0.012, 0.004, -0.14)
+  const mz = magPose(id).z
+  panel(blue, paint, 0, -0.064, mz, 0.078, 0.044, 0.112, 0.006)
+  panel(steel, 0x9d9b91, 0, -0.084, mz, 0.081, 0.01, 0.115, 0.003)
+  panel(rubber, coal, 0, -0.089, mz, 0.066, 0.004, 0.096, 0.002)
+  for (const a of [-1, 1]) {
+    panel(leather, twin || wrap ? tint : 0x777674, a * 0.029, -0.121, 0.06, 0.009, 0.114, 0.063, 0.004, -0.21)
+    pin(a * 0.034, -0.079, 0.052, 0.006)
+    pin(a * 0.034, -0.156, 0.067, 0.005)
+    pin(a * (w + 0.002), -0.038, 0.058, 0.006)
+    for (let j = 0; j < 4; j++)
+      b.box(steel, gunmetal, a * 0.041, -0.064, mz + 0.025 - j * 0.017, 0.003, 0.021, 0.005)
+  }
+  const brace = braceZ(id)
+  if (!compact) {
+    panel(rubber, 0xb0afaa, 0, -0.102, brace, 0.052, 0.156, 0.061, 0.012)
     for (let i = 0; i < 6; i++)
-      b.box(grip, dark, a * (width + 0.01), 0.015, 0.078 - i * 0.01, 0.01, 0.044, 0.005, 0, 0, 0, -0.28)
-    b.box(glow, W, a * (width + 0.012), -0.012, -0.029, 0.003, 0.004, 0.088)
-    for (const y of [-0.018, 0.038]) disc(trim, dark, a * 0.035, y, 0.12, 0.003, 0.003)
-    panel(trim, dark, a * 0.031, 0.066, 0.069, 0.018, 0.026, 0.035, 0.004)
-    disc(glow, W, a * 0.031, 0.069, 0.087, 0.0032, 0.002)
-  }
-  const depth = length - 0.08,
-    z = -0.08 - depth * 0.5
-  panel(shell, W, 0, 0.005, z, width * 1.7, 0.078, depth, 0.01)
-  if (id === 'arc' || id === 'wraith') {
-    panel(trim, tint, 0, 0.029, z, width * 1.96, 0.064, depth, 0.009)
-    panel(shell, W, 0, 0.043, z, 0.059, 0.048, depth + 0.017)
-    for (const a of [-1, 1]) {
-      panel(grip, dark, a * width, 0.002, z, 0.02, 0.052, depth - 0.026)
-      for (let j = 0; j < (id === 'arc' ? 4 : 9); j++) {
-        const p = -0.107 - j * 0.033
-        b.box(trim, silver, a * 0.031, 0.058, p, 0.019, 0.017, 0.016, 0, 0, -a * 0.32)
-        b.box(glow, W, a * 0.03, 0.064, p, 0.012, 0.006, 0.004)
-      }
-    }
-    if (id === 'wraith') {
-      panel(grip, W, 0, -0.053, -0.217, 0.068, 0.112, 0.11, 0.01, -0.23)
-      for (const a of [-1, 1]) panel(trim, dark, 0.036 * a, 0.096, -0.046, 0.013, 0.064, 0.038)
-      panel(trim, dark, 0, 0.129, -0.046, 0.086, 0.012, 0.038)
-      b.ball(glow, W, 0, 0.102, -0.058, 0.0025, 0.0025, 0.0025)
-    }
-  } else if (id === 'tempest' || id === 'rime') {
-    for (const a of [-1, 1]) {
-      const x = a * (id === 'tempest' ? 0.068 : 0.059)
-      disc(grip, W, x, 0, z + 0.042, 0.051, depth + 0.08)
-      disc(trim, tint, x, 0, z, 0.053, depth * 0.88)
-      for (let i = 0; i < 5; i++) {
-        const p = -0.106 - i * depth * 0.17
-        disc(shell, W, x, 0, p, 0.055, 0.028)
-        halo(glow, W, x, 0, p + 0.015, 0.053, 0.002)
-      }
-      disc(trim, dark, x, 0, -0.021, 0.049, 0.021)
-      halo(glow, W, x, 0, -0.009, 0.033, 0.003)
-      disc(shell, silver, x, 0, -0.007, 0.021, 0.015)
-      if (id === 'rime') panel(trim, 0xc7e6ff, x, 0.049, z, 0.047, 0.034, depth, 0.009, 0, a * 0.65)
-    }
-    if (id === 'rime')
-      for (let i = 0; i < 6; i++)
-        panel(trim, silver, 0, 0.061, -0.12 - i * 0.04, 0.076, 0.042, 0.015, 0.006, -0.46)
+      panel(rubber, 0x838688, 0, -0.079 - i * 0.017, brace, 0.056, 0.01, 0.065, 0.004)
+    panel(blue, gunmetal, 0, -0.175, brace, 0.061, 0.017, 0.071)
   } else {
-    const rings = id === 'phantom' ? 2 : id === 'siphon' ? 3 : 5
-    for (let i = 0; i < rings; i++) {
-      const p = -0.106 - (depth * 0.79 * i) / (rings - 1),
-        r = id === 'phantom' ? 0.103 : 0.074
-      halo(trim, tint, 0, 0.005, p, r, 0.01)
-      halo(glow, W, 0, 0.005, p + 0.004, r - 0.012, 0.0035)
-    }
+    panel(blue, gunmetal, 0, -0.05, -0.181, 0.055, 0.048, 0.066)
+    panel(rubber, 0x797e7f, 0, -0.106, brace, 0.049, 0.117, 0.058, 0.01)
+  }
+  const reach = length - 0.142
+  if (twin || wrap) {
     for (const a of [-1, 1]) {
-      panel(trim, dark, 0.063 * a, 0, z, 0.032, 0.052, depth + 0.04)
-      panel(trim, tint, 0.063 * a, 0.033, z, 0.026, 0.028, depth + 0.015)
-      b.box(glow, W, 0.063 * a, 0.049, z, 0.009, 0.003, depth)
+      panel(leather, twin ? 0xdbaa78 : 0xcf8264, a * (w + 0.002), -0.031, -0.038, 0.008, 0.023, 0.23, 0.004)
+      for (const z of [0.056, -0.127]) pin(a * (w + 0.006), -0.031, z, 0.004)
     }
-    if (id === 'siphon') {
-      b.ball(glow, W, 0, 0.075, z, 0.038, 0.038, 0.095)
-      for (let j = 0; j < 7; j++) halo(trim, silver, 0, 0.075, z - 0.073 + j * 0.025, 0.041, 0.004)
+  }
+  if (twin) {
+    for (const a of [-1, 1]) {
+      tube(blue, 0x82888a, a * 0.029, 0.02, -0.142 - reach / 2, 0.029, reach)
+      tube(steel, 0xb3b4ad, a * 0.029, 0.02, -0.191, 0.031, 0.014)
     }
-    if (id === 'volt')
+    panel(leather, 0xbd7950, 0, -0.017, -0.284, 0.119, 0.072, 0.23, 0.018)
+    for (let j = 0; j < 11; j++) b.box(blue, 0x514138, 0, -0.015, -0.195 - j * 0.018, 0.121, 0.044, 0.005)
+    panel(blue, gunmetal, 0, 0.047, -0.32, 0.013, 0.009, 0.344)
+  } else {
+    tube(blue, 0x7e8386, 0, 0.016, -0.142 - reach / 2, 0.024, reach)
+    const depth = compact ? 0.053 : reach * (short ? 0.51 : 0.76),
+      z = -0.145 - depth / 2
+    panel(steel, tint, 0, 0.008, z, 2 * w + 0.001, 0.082, depth, 0.011)
+    panel(blue, paint, 0, -0.023, z, w * 2 + 0.006, 0.055, depth, 0.009)
+    if (!compact) {
       for (const a of [-1, 1]) {
-        const path = [
-          V(0.049 * a, 0.044, 0.028),
-          V(0.082 * a, 0.084, -0.018),
-          V(0.081 * a, 0.084, -0.232),
-          V(0.056 * a, 0.025, -0.329),
-        ]
-        b.add(trim, 0xcc7339, new T.TubeGeometry(new T.CatmullRomCurve3(path), 18, 0.009, 7), 0, 0, 0)
+        for (let j = 0; j < (short ? 3 : 6); j++) {
+          const p = -0.172 - (j * depth) / (short ? 3.6 : 7)
+          panel(blue, coal, a * w, 0.023, p, 0.006, 0.018, depth * 0.105, 0.003)
+          b.box(steel, worn, a * w, 0.012, p, 0.007, 0.002, depth * 0.093)
+        }
+        b.box(blue, coal, a * 0.021, 0.049, z, 0.004, 0.004, depth * 0.95)
       }
+      for (let i = 0; i < (wrap ? 7 : 2); i++) {
+        const p = z + depth * 0.19 - i * (wrap ? 0.014 : 0.045)
+        panel(
+          wrap ? leather : rubber,
+          wrap ? 0xc68668 : 0x898782,
+          0,
+          -0.016,
+          p,
+          w * 2 + 0.012,
+          0.079,
+          wrap ? 0.016 : 0.011,
+          0.005,
+          0.055,
+        )
+      }
+    }
+    tube(blue, short ? 0x666d74 : 0x51575a, 0, 0.016, -length, short ? 0.037 : 0.028, short ? 0.134 : 0.058)
+    tube(steel, 0x989893, 0, 0.016, -length - 0.021, short ? 0.038 : 0.029, 0.006)
   }
-  disc(trim, dark, 0, 0.004, -length, 0.039, 0.042)
-  halo(trim, silver, 0, 0.004, -length - 0.019, 0.032, 0.004)
-  disc(glow, W, 0, 0.004, -length - 0.022, 0.021, 0.004)
-  panel(trim, tint, 0, 0.067, -length + 0.021, 0.017, 0.034, 0.021, 0.004)
-  disc(glow, W, 0, 0.075, -length + 0.032, 0.003, 0.003)
+  panel(blue, gunmetal, 0, 0.051, -length + 0.024, 0.015, 0.044, 0.026, 0.003)
+  tube(steel, 0xe3ad67, 0, 0.068, -length + 0.038, 0.004, 0.003)
   b.build(base)
-  // A separate illuminated flywheel travels as the fictional cell recharges.
-  for (let j = 0; j < 8; j++) {
-    const a = (j * Math.PI) / 4
-    b.box(trim, silver, 0.05 * Math.sin(a), 0.05 * Math.cos(a), 0, 0.024, 0.011, 0.028, 0, 0, -a)
-  }
-  halo(glow, W, 0, 0, 0, 0.044, 0.003)
-  b.build(core)
-  core.position.z = -length + 0.055
-  return { base, glow }
+  return base
 }
 
 export function emitter(parent, maps, alloy, held = true) {
   const root = group(parent),
-    glow = neon(),
     cache = library.get(alloy) || {}
   library.set(alloy, cache)
-  let active, core, last, model, screen, right
+  let active, model, right
   if (held) {
     right = glove(root, alloy)
     right.root.scale.setScalar(1 / 0.66)
     right.root.position.set(0, -0.119, 0.061)
     right.root.rotation.x = -0.16
-    screen = texture(256, 160, () => {})
-    const panel = mesh(
-      root,
-      new T.PlaneGeometry(0.062, 0.042),
-      new T.MeshBasicMaterial({ map: screen }),
-      0,
-      0.01,
-      0.121,
-    )
-    panel.rotation.x = -0.06
   }
+  const installed = magazine(root, alloy)
+  installed.scale.setScalar(1 / 0.66)
   const flare = held
     ? new T.Sprite(
         new T.SpriteMaterial({
           map: gradient(),
+          color: 0xffbf76,
           transparent: true,
           blending: T.AdditiveBlending,
           depthWrite: false,
         }),
       )
     : null
-  if (flare) {
-    root.add(flare)
-    flare.visible = false
-  }
+  if (flare) root.add(flare)
   function configure(id) {
     if (active === id) return
     active = id
     if (model) root.remove(model)
-    const template = (cache[id] ??= build(alloy, id))
-    model = template.base.clone()
-    model.traverse((o) => {
-      if (o.material === template.glow) o.material = glow
-    })
+    model = (cache[id] ??= build(alloy, id)).clone()
     root.add(model)
-    core = model.children[0]
-    glow.color.setHex(guns[id].color)
+    installed.position.copy(magPose(id))
   }
   function update(s, recoil, charge) {
     configure(s.gun)
-    const spec = guns[active],
-      color = s.reload ? 0xff5829 : s.effects.surge ? 0xffa924 : spec.color
-    glow.color.setHex(color)
-    core.rotation.z = s.time * 0.58 + charge * 3 + recoil * 7
-    core.position.z = -designs[active][0] + 0.054 + charge * 0.061 + recoil * 0.18
-    flare.visible = recoil > 0.026
-    flare.position.set(0, 0.005, -designs[active][0] - 0.044)
-    flare.material.color.setHex(color)
-    flare.material.opacity = Math.min(1, recoil * 9)
-    flare.scale.setScalar(recoil * 2.3)
-    const text = s.reload
-      ? Math.round(100 - s.reload * 78) + '%'
-      : s.effects.surge
-        ? '∞'
-        : String(s.ammo).padStart(2, '0')
-    const key = active + text + color
-    if (last === key) return
-    last = key
-    const c = screen.image.getContext('2d')
-    c.fillStyle = '#030a0d'
-    c.fillRect(0, 0, 256, 160)
-    c.fillStyle = '#' + glow.color.getHexString()
-    c.textAlign = 'center'
-    c.font = '34px Anton'
-    c.fillText(active.toUpperCase(), 128, 37)
-    c.font = '92px Anton'
-    c.fillText(text, 128, 133, 220)
-    for (let i = 0; i < 12 * (s.reload ? 1 - s.reload / 1.28 : s.ammo / s.capacity); i++)
-      c.fillRect(9 + i * 20, 145, 16, 8)
-    screen.needsUpdate = true
+    model.children[0].position.z = recoil * (active === 'arc' ? 0.39 : 0.115)
+    installed.visible = s.magazine || !!s.reload
+    installed.position.y = -0.159 - charge * 0.31
+    installed.rotation.x = charge * -0.26
+    installed.scale.setScalar((1 - 0.92 * T.MathUtils.smoothstep(charge, 0.7, 0.98)) / 0.66)
+    flare.visible = recoil > 0.072
+    flare.position.set(0, 0.015, -designs[active][0] - 0.061)
+    flare.material.opacity = Math.min(1, recoil * 8)
+    flare.scale.setScalar(recoil * 1.68)
   }
   configure('arc')
-  return { root, glow, right, configure, update, tip: () => V(0, 0.005, -designs[active][0] - 0.04) }
+  return { root, right, installed, configure, update, tip: () => V(0, 0.015, -designs[active][0] - 0.056) }
 }

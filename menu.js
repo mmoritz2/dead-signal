@@ -96,7 +96,7 @@ $('help').onclick = () =>
     '<p>Survive the infected. Spend scrap to open the north gate, restore power and call the last train after three rounds.</p><small>Desktop</small>' +
       row('Move / Look', 'WASD / Hold right + drag') +
       row('Turn / 180°', '← → / Q') +
-      row('Fire / Recharge', 'Left click / R') +
+      row('Fire / Reload', 'Left click / R') +
       row('Shockwave / Use / Swap', 'Space / E / X') +
       row('Call next round early', 'Enter') +
       row('Pause / Fullscreen', 'Esc or P / F') +
@@ -105,8 +105,8 @@ $('help').onclick = () =>
       row('Aim & fire', 'Right trigger') +
       row('Shockwave', 'Left trigger') +
       row('Two hands', 'Hold left grip at front') +
-      row('Manual recharge', 'Left grip at left hip') +
-      '<p>Keep holding the glowing cell and bring it to the lit socket on the side. It clicks into place. A dropped cell returns to your hip.</p>' +
+      row('Magazine', 'Left grip to grab') +
+      '<p>Grab the magazine under the game model, pull it away and release. Hold left grip at your left hip to grab a spare. Bring it to the dashed marker until it clicks. Press A for assisted reload.</p>' +
       row('Assist / Swap / Use', 'A / X / Right grip') +
       row('Call next round early', 'Y') +
       row('Pause / Resume', 'B / Right trigger') +

@@ -14,21 +14,7 @@ const canvas = $('world'),
   rig = group(scene),
   cam = new T.PerspectiveCamera(72, 1, 0.035, 75)
 rig.add(cam)
-let actionFX,
-  renderer,
-  s,
-  session,
-  stage,
-  crowd,
-  device,
-  held,
-  torch,
-  flash,
-  bolt,
-  shock,
-  panels,
-  aimDot,
-  vrMask
+let actionFX, renderer, s, session, stage, crowd, device, held, torch, flash, shock, panels, aimDot, vrMask
 let yaw = 0,
   pitch = 0,
   trigger = false,
@@ -112,13 +98,8 @@ async function init() {
   device = emitter(scene, mats, outfit)
   held = handling(scene, device, outfit)
   torch = new T.SpotLight(0xfff1da, 39, 20, 0.36, 0.83, 1.45)
-  flash = new T.PointLight(0x4affee, 0, 3)
+  flash = new T.PointLight(0xffb66a, 0, 3)
   scene.add(torch, torch.target, flash)
-  bolt = mesh(
-    scene,
-    new T.CylinderGeometry(0.008, 0.004, 1, 6),
-    new T.MeshBasicMaterial({ color: 0x86fff7, transparent: true }),
-  )
   shock = mesh(
     scene,
     new T.TorusGeometry(1, 0.019, 6, 80),
@@ -211,7 +192,7 @@ let building
 const ready = () => (building ??= init())
 function reset() {
   s = G.create(emit)
-  s.manualCells = !!session
+  s.manualMagazines = !!session
   held.reset(s)
   yaw = pitch = vx = vz = 0
   trigger = false
@@ -222,7 +203,7 @@ function reset() {
   cam.position.set(0, session ? 0 : 1.62, 0)
   rig.rotation.y = 0
   rig.position.set(s.p.x, 0, s.p.z)
-  bolt.visible = shock.visible = false
+  shock.visible = false
   $('menu').hidden = true
   $('hud').hidden = !!session
   audio()
@@ -351,7 +332,7 @@ function status() {
       s.bosses +
       ' bosses</p>' +
       (s.mode === 'paused'
-        ? '<p>Move with WASD. Hold right mouse and drag to look. Left-click to fire. Q turns 180°. E interacts. R recharges. Space triggers a shockwave.</p>'
+        ? '<p>Move with WASD. Hold right mouse and drag to look. Left-click to fire. Q turns 180°. E interacts. R reloads. Space triggers a shockwave.</p>'
         : ''),
     [
       [s.mode === 'paused' ? 'Resume' : 'Play again', resume],
@@ -441,12 +422,7 @@ function emit(type, p) {
     delta.normalize().dot(V().crossVectors(forward, up)),
   )
   if (type === 'fire') {
-    const from = device.root.localToWorld(device.tip()),
-      end = V(p.x, p.y, p.z)
-    sparks(end)
-    bolt.position.lerpVectors(from, end, 0.5)
-    bolt.scale.y = from.distanceTo(end)
-    bolt.quaternion.setFromUnitVectors(up, end.sub(from).normalize())
+    sparks(V(p.x, p.y, p.z))
   } else if (type === 'pulse') shock.position.set(p.x, 0.54, p.z)
   if (['fire', 'hurt', 'pulse', 'pickup', 'film', 'whistle'].includes(type)) {
     const pad = hands[type === 'pulse' ? 'left' : 'right']?.source.gamepad
@@ -470,7 +446,10 @@ function pose() {
   }
 }
 function fire() {
-  if (playing() && (!session || (hands.right?.hand.visible && held.mode !== 'seating'))) {
+  if (
+    playing() &&
+    (!session || (hands.right?.hand.visible && !['seating', 'removing'].includes(held.mode)))
+  ) {
     pose()
     G.shoot(s, origin, ray)
   }
@@ -567,9 +546,6 @@ function draw() {
   obj.rotateX(kick * 0.74 - charge * (session ? 0.23 : 0.85))
   device.update(s, recoil, charge)
   held.draw(s, hands, trigger)
-  const color = s.effects.surge ? 0xffa924 : G.guns[s.gun].color
-  flash.color.setHex(color)
-  bolt.material.color.setHex(color)
   torch.intensity = s.dark ? 47 : 31
   torch.position.copy(eye).addScaledVector(forward, -2.72)
   torch.position.y += 0.34
@@ -586,8 +562,6 @@ function draw() {
     a.needsUpdate = true
     particles.material.opacity = s.blast * 4.8
   }
-  bolt.visible = recoil > 0.045
-  bolt.material.opacity = recoil * 7
   shock.visible = s.pulseFx > 0
   shock.scale.setScalar(0.1 + (0.65 - s.pulseFx) * 7.5)
   shock.material.opacity = s.pulseFx * 1.45
@@ -621,7 +595,7 @@ function draw() {
   const vrHint = session ? held.hint(s) : ''
   const msg = danger
     ? 'Move out of the red circle!'
-    : vrHint && (!s.ammo || held.mode === 'carrying')
+    : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
       ? vrHint
       : s.timer
         ? s.msg
@@ -633,7 +607,7 @@ function draw() {
               ? 'Left click • Fire    /    Hold right + drag • Look    /    Q • 180°'
               : '')
   const round = 'ROUND ' + pad(s.round),
-    ammo = s.effects.surge ? '∞' : s.reload ? 'CHARGING' : pad(s.ammo) + ' / ' + s.capacity,
+    ammo = s.effects.surge ? '∞' : s.reload ? 'RELOADING' : pad(s.ammo) + ' / ' + s.capacity,
     wave = s.shock ? 'PULSE ' + Math.ceil(s.shock) + 's' : 'PULSE READY'
   const remaining = (s.rest ? 'Intermission' : s.pending + s.mobs.length + ' infected') + ' • ' + G.room(s.p)
   aimDot.visible = !!session && playing() && obj.visible
@@ -661,7 +635,7 @@ function draw() {
     }
     panels[0](
       ...loc.toArray(),
-      playing() && held.mode !== 'carrying' && held.mode !== 'seating'
+      playing() && !['carrying', 'removing', 'seating'].includes(held.mode)
         ? [
             round + '   ' + s.hp + ' HP   ' + s.scrap + ' SCRAP',
             G.guns[s.gun].name + '  ' + ammo + '    ' + wave,
@@ -798,7 +772,8 @@ window.render_game_to_text = () =>
           rewind: s.rewind,
           scrap: s.scrap,
           ammo: s.ammo,
-          recharge: s.reload,
+          reload: s.reload,
+          magazine: s.magazine,
           pulse: s.shock,
           gate: s.gate,
           power: s.power,
