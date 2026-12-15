@@ -192,6 +192,21 @@ export function createMix(ctx, out) {
       case 'chime':
         clip('bell', 0.31, null, 0.55)
         return clip('murmur', 0.19, p, 1.25)
+      case 'scatter':
+        clip('crash', 0.41, p, 1.39)
+        clip('snarl', 0.5, p, 0.77, 0.087)
+        for (const delay of [0.04, 0.17, 0.235, 0.42, 0.73]) clip('snap', 0.23, p, 1.63 - delay, delay)
+        return clip('veil', 0.29, p, 1.34, 0.16)
+      case 'revive':
+        clip('rail', 0.4, p, 0.61)
+        clip('shriek', 0.46, p, 1.17, 0.064)
+        clip('thud', 0.34, p, 0.75, 0.14)
+        return clip('breath', 0.47, p, 0.81, 0.68)
+      case 'surface':
+        clip('rush', 0.48, p, 1.6)
+        clip('fall', 0.34, p, 0.76, 0.018)
+        clip('snarl', 0.47, p, 0.92, 0.11)
+        return clip('rush', 0.19, p, 0.91, 0.74)
       case 'drum':
         clip('hinge', 0.37, p, 1.53)
         clip('thud', 0.52, p, 0.68, 0.047)

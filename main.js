@@ -112,6 +112,8 @@ async function init() {
     exchange,
     masks,
     patrol,
+    clinic,
+    patients,
   ] = await Promise.all([
     atlas('derelict'),
     atlas('alloy'),
@@ -127,6 +129,8 @@ async function init() {
     atlas('exchange'),
     atlas('porcelain'),
     atlas('patrol'),
+    atlas('clinic'),
+    new T.TextureLoader().loadAsync('./assets/patients.webp'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -148,7 +152,9 @@ async function init() {
   for (const t of patrol) t.wrapS = t.wrapT = T.MirroredRepeatWrapping
   outfit.field = fieldwear
   outfit.patrol = patrol
-  stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces, decay, exchange)
+  outfit.palms = [new T.Vector3(100, 100, 100), new T.Vector3(100, 100, 100)]
+  outfit.environment = { value: null }
+  stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces, decay, exchange, clinic)
   // The architecture is already batched by material. Only opaque scenery
   // casts a flashlight shadow. Keep controller props clear of the beam.
   scene.traverse((obj) => {
@@ -157,7 +163,18 @@ async function init() {
       obj.receiveShadow = true
     }
   })
-  crowd = infected(scene, faces, tatters, salvage, masks, patrol[3])
+  // Capture the empty concourse just once, before XR starts. A shared probe
+  // gives the worn edges real station reflections without extra stereo passes.
+  const roomProbe = new T.WebGLCubeRenderTarget(128, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  })
+  const probe = new T.CubeCamera(0.1, 28, roomProbe)
+  probe.position.set(0, 1.6, 5)
+  probe.update(renderer, scene)
+  outfit.environment.value = roomProbe.texture
+
+  crowd = infected(scene, faces, tatters, salvage, masks, patrol[3], patients)
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
@@ -523,6 +540,9 @@ function emit(type, p) {
       'drawer',
       'dive',
       'landing',
+      'scatter',
+      'revive',
+      'surface',
       'drum',
       'rattleBars',
       'deadAir',
@@ -969,6 +989,7 @@ window.render_game_to_text = () =>
           roomShock: s.roomShock,
           bells: s.bells,
           circuits: s.circuits,
+          files: s.files,
           visitor: s.visitor,
           train: s.train,
           dread: s.dread,

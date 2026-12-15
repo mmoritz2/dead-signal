@@ -1,3 +1,4 @@
+import { clinicWing } from './clinic.js'
 import { serviceWing } from './service.js'
 import { ruins } from './ruins.js'
 import { westWing } from './west.js'
@@ -60,7 +61,20 @@ function wetStone(paving, water, clock) {
   }
   return light
 }
-export function station(scene, maps, outfit, velvet, film, rain, annex, west, faces, decay, exchange) {
+export function station(
+  scene,
+  maps,
+  outfit,
+  velvet,
+  film,
+  rain,
+  annex,
+  west,
+  faces,
+  decay,
+  exchange,
+  clinic,
+) {
   const [tile, iron, paving, stone] = maps.map((t) => lit(t))
   const b = new Batch(),
     box = b.box.bind(b),
@@ -482,6 +496,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
   const windowHit = trainGlass(scene, rain[0])
   const hospital = westWing(scene, maps, velvet, west, faces, { sign, halo, dark })
   sign('←   WEST WING', -3.75, 3.39, 0.43, 2.25, 0.46, 0, '#ffc482')
+  const infirmary = clinicWing(scene, maps, clinic, outfit, { halo, sign, dark, relay })
   const extension = south(scene, maps, outfit, velvet, annex, { halo, sign, dark })
   const wing = cinema(scene, maps, outfit, velvet, film, { point, halo, sign, shaft, dark })
   const service = serviceWing(scene, maps, west, exchange, rain, {
@@ -557,5 +572,6 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
     relay.intensity = (s.power ? 20 : 2.8) * (1 - 0.94 * d)
     beacon.intensity *= 1 - 0.81 * d
     service(s, camera)
+    infirmary(s)
   }
 }

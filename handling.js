@@ -326,6 +326,8 @@ export function handling(scene, device, alloy) {
   }
   function draw(s, hands, trigger, eye, forward) {
     device.right.sleeve(eye, forward)
+    device.right.root.localToWorld(alloy.palms[0].set(0.012, 0, 0.013))
+    alloy.palms[1].setScalar(100)
     const dt = Math.min(0.09, Math.max(0, s.time - lastTime))
     lastTime = s.time
     const press = hands.right?.source.gamepad?.buttons[0]?.value || 0
@@ -397,6 +399,8 @@ export function handling(scene, device, alloy) {
       free.quaternion.copy(spare.quaternion)
     }
     left.sleeve(eye, forward)
+    left.root.localToWorld(alloy.palms[1].set(-0.012, 0, 0.013))
+    left.vitals(s)
   }
   function hint(s) {
     if (s.reload || s.effects.surge) return ''

@@ -176,9 +176,16 @@ const landmarks = [
   [220, 421, 863, 322, 969, 1070, 1101, 1222, 211],
   [858, 1054, 871, 958, 985, 1066, 1098, 1220, 211],
 ]
-export function skull(id, coarse) {
+// Landmarks measured on the second 1254px makeup sheet.
+const patientsUV = [
+  [209, 459, 185, 333, 335, 434, 456, 620, 254],
+  [841, 1073, 226, 956, 378, 471, 493, 618, 217],
+  [211, 446, 846, 328, 979, 1081, 1104, 1248, 235],
+  [853, 1081, 822, 961, 966, 1084, 1109, 1246, 233],
+]
+export function skull(id, coarse, patient = false) {
   const g = new Shell()
-  const [left, right, eye, cx, nose, lip, teeth, chin, radius] = landmarks[id]
+  const [left, right, eye, cx, nose, lip, teeth, chin, radius] = (patient ? patientsUV : landmarks)[id]
   const top = id < 2 ? 6 : 633,
     hairy = id === 1 || id === 2,
     long = id === 1
@@ -236,10 +243,10 @@ export function skull(id, coarse) {
           0.004 * lid +
           0.0046 * lipFold -
           0.004 * crease +
-          0.013 * brow -
+          (patient ? [0.016, 0.009, 0.019, 0.012][id] : 0.013) * brow -
           0.009 * socket +
           0.01 * cheek -
-          0.011 * hollow +
+          (patient ? [0.016, 0.014, 0.009, 0.019][id] : 0.011) * hollow +
           0.015 * bridge +
           0.02 * tip +
           0.013 * nostril +
@@ -257,7 +264,7 @@ export function skull(id, coarse) {
               0.008 * chinPad -
               0.0028 * browFold +
               0.0026 * sin(x * 67 + id) * cheek)
-        const jawWidth = [0.972, 0.91, 1.09, 1.018][id]
+        const jawWidth = patient ? [1.03, 0.875, 1.12, 0.952][id] : [0.972, 0.91, 1.09, 1.018][id]
         const width = 1 + (jawWidth - 1) * (1 - smooth(h, -0.093, 0.012))
         const cant = 0.0043 * sin(id * 3.7 + 2) * bell(x / 0.045, (h + 0.071) / 0.044)
         const scar = bell((x + 0.055 * sin(5 * id + 1) + 0.19 * h) / 0.003, (h + 0.024) / 0.044)
@@ -870,8 +877,8 @@ function addRim(shader) {
   `,
   )
 }
-function eyeLight(material, id) {
-  const [l, r, y] = landmarks[id]
+function eyeLight(material, id, patient) {
+  const [l, r, y] = (patient ? patientsUV : landmarks)[id]
   const power = { value: 1 },
     tint = { value: new T.Color(0xffffff) }
   power.tint = tint.value
@@ -879,13 +886,14 @@ function eyeLight(material, id) {
   material.customProgramCacheKey = () => 'revenant'
   material.onBeforeCompile = (shader) => {
     addRim(shader)
+    shader.uniforms.lipHeight = { value: (patient ? patientsUV : landmarks)[id][5] - y }
     shader.uniforms.cheek = { value: id * 0.173 }
     shader.uniforms.eyes = { value: new T.Vector3(l, r, y) }
     shader.uniforms.glare = power
     shader.uniforms.irisTint = tint
     shader.uniforms.gaze = { value: power.gaze }
     shader.fragmentShader =
-      'uniform vec3 eyes, gaze; uniform float glare,cheek; uniform vec3 irisTint;\n' +
+      'uniform vec3 eyes, gaze; uniform float glare,cheek,lipHeight; uniform vec3 irisTint;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -900,15 +908,20 @@ function eyeLight(material, id) {
         vec2 coords=vMapUv+vec2(-shift.x,shift.y)*sclera/1254.;
         vec3 pigment=texture2D(map,coords).rgb;
         float shadow=1.-smoothstep(14.,50.,edge);
-        float lip=1.-smoothstep(3.,25.,abs(pixel.y-eyes.z-212.));
+        float lip=1.-smoothstep(3.,25.,abs(pixel.y-eyes.z-lipHeight));
         float bruise=exp(-.0007*dot(orbit-vec2(0.,24.),orbit-vec2(0.,24.)));
         vec2 faceUV=vec2(.04+cheek*.19,.923)+.057*fract(vMapUv*3.+cheek);
         vec3 skinNoise=texture2D(map,faceUV).rgb;
         float pore=smoothstep(.043,.375,skinNoise.g);
+        // Moisture around the eyes follows the lower lid, with separate
+        // specular response for the oily brow and the drier hollow cheeks.
+        float trail=orbit.x+12.*sin((orbit.y+cheek*90.)*.034)+8.;
+        float tear=exp(-.092*trail*trail)*smoothstep(9.,26.,orbit.y)*(1.-smoothstep(43.,93.,orbit.y));
+        float browOil=exp(-.00056*dot(orbit+vec2(0.,47.),orbit+vec2(0.,47.)));
         float eyelid=smoothstep(0.,1.,gaze.z)*sclera;
         pigment=mix(pigment,texture2D(map,vMapUv+vec2(0.,.013)).rgb,eyelid);
         pigment*=mix(vec3(1.),vec3(.86,.58,.69),bruise);
-        pigment*=mix(.81,1.11,pore);
+        pigment*=mix(.89,1.1,pore)*(1.-.28*tear);
 
         diffuseColor.rgb*=pigment*(1.12-.11*shadow);
         diffuseColor.rgb*=mix(vec3(1.),vec3(1.07,.81,.79),max(shadow,lip*.46));
@@ -936,7 +949,7 @@ function eyeLight(material, id) {
           '#include <specularmap_fragment>',
           `
         #include <specularmap_fragment>
-        specularStrength*=.38+.54*pore+.97*lip+1.56*sclera;
+        specularStrength*=.26+.53*pore+.66*lip+1.56*sclera+1.32*tear+.36*browOil;
       `,
         )
   }
@@ -982,8 +995,8 @@ function glaze(map) {
   return mat
 }
 
-export function infected(scene, faces, tatters, salvage, masks, canvas) {
-  for (const map of [faces, tatters]) {
+export function infected(scene, faces, tatters, salvage, masks, canvas, patients) {
+  for (const map of [faces, tatters, patients]) {
     map.colorSpace = T.SRGBColorSpace
     map.anisotropy = 4
   }
@@ -1022,7 +1035,10 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
     end = new T.Vector3(),
     up = new T.Vector3(0, 1, 0)
   const costumes = [clothes(false), clothes(true)]
-  const heads = landmarks.map((_, id) => [skull(id, false), skull(id, true)])
+  const heads = [...landmarks, ...patientsUV].map((_, slot) => [
+    skull(slot % 4, false, slot >= 4),
+    skull(slot % 4, true, slot >= 4),
+  ])
   const porcelain = castMask(heads[0][0]),
     glazes = masks.map(glaze)
   // These figures occupy the washer, cells and switchboard desk.
@@ -1054,7 +1070,8 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
     stun: 0,
     attack: 0,
   }))
-  const pools = landmarks.map(() => []),
+  const patientsInRooms = [0, 2, 1].map((n) => ({ ...trapped, id: 32 + n, scale: 1.06, clinic: true }))
+  const pools = heads.map(() => []),
     active = new Map()
   const cap = new T.Group(),
     regalia = new T.Group(),
@@ -1082,16 +1099,23 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
     }
   }
   badge.build(regalia)
-  function model(id) {
+  function model(slot) {
+    const id = slot % 4,
+      portrait = slot < 4 ? faces : patients
     const root = group(scene),
       hips = group(root),
       body = group(hips)
     const costume = costumes[id % 2]
     const fabric = lit(tatters, { bumpMap: tatters, bumpScale: 0.0024, specular: 0x22201c, shininess: 24 })
-    const skin = lit(faces, { bumpMap: faces, bumpScale: 0.0033, specular: 0x493732, shininess: 43 })
-    const eyes = eyeLight(skin, id)
+    const skin = lit(portrait, {
+      bumpMap: portrait,
+      bumpScale: slot >= 4 ? 0.0022 : 0.0033,
+      specular: 0x493732,
+      shininess: 43,
+    })
+    const eyes = eyeLight(skin, id, slot >= 4)
     edgeLight(fabric, salvage, id, canvas)
-    const head = mesh(body, heads[id][0], skin, 0, 0.699, 0.119)
+    const head = mesh(body, heads[slot][0], skin, 0, 0.699, 0.119)
     const mask = mesh(head, porcelain, glazes[0])
     mask.visible = false
     const chest = mesh(body, costume.chest, fabric)
@@ -1108,7 +1132,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
     root.traverse((obj) => {
       if (obj.isMesh) obj.castShadow = obj.receiveShadow = true
     })
-    return { id, root, body, hips, head, mask, limbs, skin, fabric, eyes, chest }
+    return { id, slot, root, body, hips, head, mask, limbs, skin, fabric, eyes, chest }
   }
 
   return (s, eye) => {
@@ -1121,6 +1145,29 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
         for (const extra of s.fright.chorus) if (!extra.hidden && extra.fade < 1) all.push(extra)
     }
     const r = s.roomShock
+    if (r?.index >= 6) {
+      const i = r.index - 6,
+        actor = patientsInRooms[i],
+        t = r.age - r.hit
+      const rise = smooth(t, -0.061, i === 1 ? 0.21 : 0.152) * (1 - smooth(t, 0.96, 1.63))
+      const grab = smooth(t, 0.08, 0.33) * (1 - smooth(t, 0.54, 1.18))
+      if (rise > 0) {
+        const dx = eye.x - r.x,
+          dz = eye.z - r.z,
+          dist = Math.hypot(dx, dz)
+        // Keep the waist inside the hatch, couch or tank as the shoulders
+        // reach forward. Retreat if a room-scale player leans over the edge.
+        const advance = Math.max(0, Math.min(dist - 1.08, [0.154, 0.338, 0.61][i]))
+        actor.rise = rise
+        actor.grab = grab
+        actor.angle = Math.atan2(dx, dz)
+        actor.x = r.x + sin(actor.angle) * advance * grab
+        actor.z = r.z + cos(actor.angle) * advance * grab
+        actor.lift = [0.258, 0, 0.082][i] * rise
+        actor.attack = max(0, 1.09 - t)
+        all.push(actor)
+      }
+    }
     if (r?.index === 3) {
       const push = smooth(r.age, 0.64, 0.94) * (1 - smooth(r.age, 1.78, 2.65))
       if (push > 0) {
@@ -1146,12 +1193,13 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
         rig.root.visible = false
         rig.mask.visible = false
         rig.head.add(rig.mask)
-        pools[rig.id].push(rig)
+        pools[rig.slot].push(rig)
       }
     for (const m of all) {
       if (!active.has(m)) {
         const id = m.breed ? (m.breed === 'Skitter' ? 2 : 0) : m.boss ? 3 : [0, 2, 1, 3][m.id % 4]
-        const actor = pools[id].pop() || model(id)
+        const slot = id + (m.clinic || m.kind >= 6 || Math.floor(m.id / 4) % 2 === 0 ? 4 : 0)
+        const actor = pools[slot].pop() || model(slot)
         for (const leg of actor.limbs) {
           leg.plant = null
           leg.thigh.visible = true
@@ -1183,7 +1231,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
       root.rotation.set(0, m.angle, inverted ? PI + 0.085 * sin(m.age * 7) * m.side : 0, 'YXZ')
       root.scale.set(m.scale * (1 - 0.73 * vanish), m.scale, m.scale)
       const range = Math.hypot(eye.x - m.x, eye.z - m.z)
-      head.geometry = heads[id][range > 4.2 * m.scale ? 1 : 0]
+      head.geometry = heads[rig.slot][range > 4.2 * m.scale ? 1 : 0]
       const time = (rig.time = !s.effects.freeze || m.down ? s.time : (rig.time ?? s.time))
       const walk = m.moving ?? 1,
         pace = m.pace ?? 1
@@ -1370,7 +1418,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
           body.rotation.x += 0.42 * (1 - smooth(m.age, 0.18, 0.5))
         }
       } else head.scale.y = 1
-      if (!inverted && (!m.hunt || m.hunt.phase === 'recover')) shade(m, 0, -0.18, 1.35, 2.44)
+      if (!inverted && !m.clinic && (!m.hunt || m.hunt.phase === 'recover')) shade(m, 0, -0.18, 1.35, 2.44)
       const breadth = m.heavy ? 1.24 : id === 1 ? 0.85 : id === 3 ? 0.93 : 1
       body.scale.x = breadth
       head.scale.x = (m.heavy ? 1.025 : 0.882) / breadth
@@ -1381,6 +1429,30 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
         0.13 + 0.21 * twitch + 0.22 * (1 - reach) + 0.64 * wind + 0.68 * strike + (m.hunt?.coil ?? 0) * 0.62,
       )
 
+      if (m.clinic) {
+        const k = m.rise,
+          q = m.grab,
+          table = m === patientsInRooms[1]
+        // Pivot the seated patient from the sheet. The other two surge
+        // from behind the counter or through the bath surface.
+        const dive = m === patientsInRooms[0]
+        const stretch = Math.min(1, Math.max(0, (range - 0.58) / 0.8))
+        const lean = (dive ? 0.96 : table ? 0.71 : 0.61) * stretch
+        hips.position.set(0.036 * sin(time * 14), table ? 0.83 + 0.183 * k : 0.038 + k * (0.91 + m.lift), 0)
+        body.rotation.set(
+          (table ? -1.53 * (1 - k) : 0) + lean * q + 0.094 * sin(time * 9),
+          0.14 * sin(time * 8),
+          0.087 * sin(time * 11),
+        )
+        head.rotation.set(
+          -lean * q - 0.088 + 0.05 * breath,
+          0.12 * sin(time * 11),
+          (0.59 - 0.49 * q) * cos(time * 6),
+        )
+        head.morphTargetInfluences[0] = 0.48 + 0.42 * q + 0.087 * sin(time * 21)
+        head.morphTargetInfluences[1] = 0.95
+        if (table) head.rotation.x += 0.4 * (1 - k)
+      }
       if (m === trapped) {
         hips.position.set(0.03 * sin(time * 6), 0.828, 0)
         body.rotation.set(0.862 + 0.046 * breath, 0, 0.09 * sin(time * 8))
@@ -1432,7 +1504,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
           const { arm, elbow, thigh, shin, boot, a } = leg
           // The washer only exposes a torso. A pooled leg must be restored
           // when the same mesh is next occupied by a walker.
-          thigh.visible = m !== trapped
+          thigh.visible = !m.clinic && m !== trapped
           const drag = a === favor ? limp : 0
           plantFoot(leg, m, walk, run, drag, hips.position, fall, fold)
           thigh.rotation.set(leg.thighPitch, 0, leg.tilt, 'ZXY')
@@ -1443,7 +1515,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
           boot.quaternion.premultiply(inverse)
           boot.position.set(0, 0.374, 0).applyQuaternion(boot.quaternion)
           boot.position.y -= 0.374
-          if (!inverted && m !== trapped && fall < 0.6)
+          if (!inverted && !m.clinic && m !== trapped && fall < 0.6)
             shade(m, leg.soleX, leg.soleZ + 0.04, 0.46 + leg.lift, 0.73 + leg.lift)
           const lead = a === favor
           const reachWeight = 1 - reach
@@ -1531,6 +1603,15 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
               a * (0.07 + 0.12 * m.reveal),
             )
             elbow.rotation.set(-0.21 - 0.08 * m.reveal, 0, 0)
+          } else if (m.clinic) {
+            const armLift =
+              m === patientsInRooms[2] && a === -1 ? 0.84 : m === patientsInRooms[1] && a === 1 ? 0.59 : 0.21
+            arm.rotation.set(
+              -1.16 - body.rotation.x - armLift * m.grab - 0.13 * a + 0.16 * sin(time * 11 + a),
+              0.16 * a,
+              a * (0.37 - 0.21 * m.grab),
+            )
+            elbow.rotation.set(-0.74 + 0.57 * m.grab + 0.14 * sin(time * 13), 0, -a * 0.24)
           } else if (m === trapped) {
             arm.rotation.set(-2.23 + 0.19 * sin(time * 9 + a), a * 0.18, a * 0.26)
             elbow.rotation.set(-0.39 + 0.21 * sin(time * 7), 0, -a * 0.13)
@@ -1564,7 +1645,8 @@ export function infected(scene, faces, tatters, salvage, masks, canvas) {
         m.boss ? 0xb8553f : m.heavy ? 0xdaa776 : m.fast ? 0xc99a84 : id === 3 ? 0xb9ada2 : 0xffffff,
       )
       const ceiling = m.breed === 'Skitter'
-      skin.color.setHex(ceiling ? 0xc8eadc : m.breed ? 0xf1c3ab : 0xffffff)
+      skin.color.setHex(ceiling ? 0xc8eadc : m.breed ? 0xf1c3ab : rig.slot >= 4 ? 0xe1edf1 : 0xffffff)
+      if (m.clinic) fabric.color.setHex(0xadd9cd)
       if (m.breed) fabric.color.setHex(ceiling ? 0xacbfbb : 0xce8861)
       for (const mat of [skin, fabric]) {
         mat.emissive.setRGB(m.flash * 1.45, m.flash * 0.29, m.flash * 0.1)

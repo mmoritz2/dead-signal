@@ -1,8 +1,17 @@
+import {
+  clinicNames,
+  clinicIndex,
+  entryWalls,
+  partitions as clinicWalls,
+  equipment,
+  incidents,
+  files,
+} from './clinic-plan.js'
 import { wingNames, wingIndex, separators, fixtures, circuits, thresholds, arrivals } from './service-plan.js'
 import { stepLength, transferWeight } from './stride.js'
 import { attachHunter, traceHunter, fallHunter, tickHunter } from './hunters.js'
 // All gameplay distances are in metres. North is -Z.
-export const bounds = [-29, 20, -18, 21]
+export const bounds = [-29, 20, -18, 33]
 // The south passage connects the platform to the back of the auditorium.
 export const southWalls = [
   [-4.25, 10, 5.5, 0.38, 5],
@@ -85,11 +94,15 @@ export const walls = [
   ...westWalls,
   ...westProps,
   ...southWalls,
+  ...entryWalls,
+  ...clinicWalls,
+  ...equipment,
+  [-18, 27, 22, 12, 5],
   ...boilers.map(([x, z]) => [x, z, 2.1, 2.1, 4.8]),
   [-3, 15.75, 3.6, 1, 1.1],
   [15, 15.7, 1.7, 3, 2.6],
-  [-3, 20.72, 7.63, 1.11, 3.5],
-  [15.5, 20.68, 8.52, 0.92, 4.1],
+  [-4.275, 20.72, 5.1, 1.11, 3.5],
+  [14.05, 20.68, 5.62, 0.92, 4.1],
   ...pillars,
   ...crates,
   [-4.5, -10, 5, 0.65, 6],
@@ -231,29 +244,31 @@ export const guns = {
 }
 export const prizes = Object.keys(guns).filter((id) => id !== 'arc' && id !== 'siphon')
 export const room = (p) =>
-  p.x < -17
-    ? wingNames[wingIndex(p)]
-    : p.x < -7.2
-      ? p.z < 0
-        ? 'Postmortem'
-        : p.z < 10
-          ? 'Chapel'
-          : 'Lost Property'
-      : p.z > 10
-        ? p.x < 2
-          ? 'Ticket Hall'
-          : p.x < 11
-            ? 'Boiler Room'
-            : 'Cold Storage'
-        : p.x < 7.2
-          ? p.z < -10
-            ? 'North Relay'
-            : 'Platform 04'
-          : p.z > 0
-            ? 'Grand Cinema'
-            : p.z > -10
-              ? 'Ward 6'
-              : 'Projection'
+  p.z > 21
+    ? clinicNames[clinicIndex(p)]
+    : p.x < -17
+      ? wingNames[wingIndex(p)]
+      : p.x < -7.2
+        ? p.z < 0
+          ? 'Postmortem'
+          : p.z < 10
+            ? 'Chapel'
+            : 'Lost Property'
+        : p.z > 10
+          ? p.x < 2
+            ? 'Ticket Hall'
+            : p.x < 11
+              ? 'Boiler Room'
+              : 'Cold Storage'
+          : p.x < 7.2
+            ? p.z < -10
+              ? 'North Relay'
+              : 'Platform 04'
+            : p.z > 0
+              ? 'Grand Cinema'
+              : p.z > -10
+                ? 'Ward 6'
+                : 'Projection'
 function syncDoors(s) {
   s.blocks = [
     ...walls,
@@ -440,7 +455,8 @@ export function create(emit = () => {}, random = Math.random) {
     bells: [],
     roomShock: null,
     circuits: [],
-    shockTimes: [0, 0, 0, 0, 0, 0],
+    shockTimes: Array(ambiences.length).fill(0),
+    files: [],
     visitorIn: 1.9,
     visits: 0,
     lastRoom: 'Platform 04',
@@ -477,6 +493,8 @@ function spawn(s, ambush) {
   if (s.p.x < -7.2)
     options.push([-15, -8.7], [-8.55, -1.45], [-15.2, 1.34], [-8.25, 8.9], [-15.46, 19.77], [-9, 11.25])
   if (s.p.x < -15.4) options.push(...arrivals)
+  if (s.p.z > 21)
+    options.push([-6.21, 31.8], [0.96, 32.07], [3.33, 22.34], [9.8, 31.6], [12.17, 31.82], [19.18, 22.65])
   if (s.p.z > 10) options.push([-6, 20], [0.3, 11.1], [9.6, 20], [12.3, 11.3], [19, 20])
   let [x, z] = options[i < 3 ? i : (i * 7 + s.round * 3) % options.length]
   for (const [nx, nz] of options) {
@@ -486,7 +504,7 @@ function spawn(s, ambush) {
   }
   // Start in sight. On later waves prefer varied entrances a short walking route away.
   if (i === 0) z = -5.85
-  if (s.round > 1 || s.p.x < -7.2) {
+  if (s.round > 1 || s.p.x < -7.2 || s.p.z > 21) {
     const close = options.filter(([x, z]) => {
       const p = { x, z },
         distance = dist(p, s.p)
@@ -555,6 +573,8 @@ function spawn(s, ambush) {
   } else if (!hunter.hunt) s.emit('groan', { x, z })
 }
 export function objective(s) {
+  if (s.p.z > 21)
+    return s.files.length === 3 ? 'All records recovered' : 'Collect amber files  ' + s.files.length + '/3'
   if (s.p.x < -17) {
     if (s.circuits.length === 3) return 'Grid online • Return to west wing'
     const next = wingNames.find((name, i) => !s.circuits.includes(i))
@@ -785,7 +805,13 @@ function hurt(s, amount, source) {
   message(s, 'Rewind • back from the dead', 2.6)
 }
 function loot(s, dt) {
-  if (s.locker === null && s.p.x > 11.3 && s.p.z > 16.99 && dist(s.p, { x: 15.47, z: 20 }) < 4.2) {
+  if (
+    s.locker === null &&
+    s.p.x > 11.3 &&
+    s.p.z > 16.99 &&
+    s.p.z < 21 &&
+    dist(s.p, { x: 15.47, z: 20 }) < 4.2
+  ) {
     s.locker = 0
     s.emit('knock', { x: 15.47, z: 20 })
   }
@@ -1116,7 +1142,14 @@ function startHaunt(s) {
     for (const offset of [s.random() < 0.5 ? 0.58 : -0.58, 0, -0.83, 0.83, 1.7, -1.7, Math.PI]) {
       const x = s.p.x + Math.sin(theta + offset) * r,
         z = s.p.z - Math.cos(theta + offset) * r
-      if (x < bounds[0] + 0.4 || x > 19.6 || z < -17.5 || z > 20.5 || !clear(s, s.p, { x, z }, 0.19)) continue
+      if (
+        x < bounds[0] + 0.4 ||
+        x > 19.6 ||
+        z < -17.5 ||
+        z > bounds[3] - 0.5 ||
+        !clear(s, s.p, { x, z }, 0.19)
+      )
+        continue
       s.dark = s.power ? 3.8 : 5.4
       s.haunt = { x, z, focus: 0, age: 0, lunged: false }
       s.emit('veil', s.haunt)
@@ -1171,7 +1204,13 @@ function arrive(s) {
       const a = yaw + offset * side
       const x = s.p.x + Math.sin(a) * distance,
         z = s.p.z - Math.cos(a) * distance
-      if (x < bounds[0] + 0.42 || x > 19.58 || z < -17.58 || z > 20.58 || !clear(s, s.p, { x, z }, 0.22))
+      if (
+        x < bounds[0] + 0.42 ||
+        x > 19.58 ||
+        z < -17.58 ||
+        z > bounds[3] - 0.42 ||
+        !clear(s, s.p, { x, z }, 0.22)
+      )
         continue
       if (s.mobs.some((m) => dist(m, { x, z }) < 0.8)) continue
       s.visits++
@@ -1332,9 +1371,21 @@ const ambiences = [
   { x: -14.53, z: 4.94, hit: 0.78, sound: 'congregation' },
   { x: -16, z: 18, hit: 0.53, sound: 'drawer' },
   ...thresholds,
+  ...incidents,
 ]
-function tickWest(s, dt) {
-  const index = s.p.x < -17 ? 3 + wingIndex(s.p) : s.p.x >= -7.2 ? -1 : s.p.z < 0 ? 0 : s.p.z < 10 ? 1 : 2
+function tickRooms(s, dt) {
+  const index =
+    s.p.z > 21
+      ? 6 + clinicIndex(s.p)
+      : s.p.x < -17
+        ? 3 + wingIndex(s.p)
+        : s.p.x >= -7.2
+          ? -1
+          : s.p.z < 0
+            ? 0
+            : s.p.z < 10
+              ? 1
+              : 2
   if (
     index >= 0 &&
     index < 3 &&
@@ -1350,6 +1401,16 @@ function tickWest(s, dt) {
       s.scrap += 300
       message(s, 'Three bells  •  +300 scrap and shield', 3)
     } else message(s, 'Lost bell  ' + s.bells.length + '/3   •   +250', 2.1)
+  }
+  if (index >= 6 && !s.files.includes(index - 6)) {
+    const file = files[index - 6]
+    if (dist(s.p, file) < 1.14 && clear(s, s.p, file, 0.02)) {
+      s.files.push(index - 6)
+      const reward = s.files.length === 3 ? 400 : 100
+      s.scrap += reward
+      s.emit('chime', file)
+      message(s, 'Patient file  ' + s.files.length + '/3   +' + reward + ' scrap', 2.1)
+    }
   }
   if (!s.jumps || s.roll || s.warning || s.haunt || s.effects.freeze || s.rest || s.fright || s.visitor) {
     s.roomShock = null
@@ -1368,12 +1429,12 @@ function tickWest(s, dt) {
     }
     return
   }
-  if (index < 0 || s.p.x > -8.35 || s.shockTimes[index] > s.time) return
+  if (index < 0 || (index < 6 && s.p.x > -8.35) || s.shockTimes[index] > s.time) return
   const place = ambiences[index]
   const d = dist(place, s.p)
   const dot = (place.x - s.p.x) * s.view.x + (place.z - s.p.z) * s.view.z
   if (index >= 3) {
-    if (d > 6.65 || dot < d * 0.52 || !clear(s, s.p, place, -0.15, 1.43)) return
+    if (d > (index >= 6 ? 3.94 : 6.65) || dot < d * 0.52 || !clear(s, s.p, place, -0.15, 1.43)) return
   } else if (index !== 1 && (d > 6.15 || dot < d * 0.49)) return
   if (index === 1 && (s.p.z < 1.25 || s.p.z > 8.75)) return
   if (s.mobs.some((m) => dist(s.p, m) < 1.85)) return
@@ -1382,7 +1443,7 @@ function tickWest(s, dt) {
   s.emit('unrest', s.roomShock)
 }
 function tickDread(s, dt) {
-  tickWest(s, dt)
+  tickRooms(s, dt)
   if (s.roomShock) {
     const darkness = s.roomShock.age < 1.36 ? 0.7 : 0.09
     s.dread += (darkness - s.dread) * (1 - Math.exp(-dt * 4))
@@ -1586,7 +1647,14 @@ function tickFright(s, dt) {
         fz = -Math.cos(theta)
       const x = s.p.x + 3.12 * fx,
         z = s.p.z + 3.12 * fz
-      if (x < bounds[0] + 0.4 || x > 19.6 || z < -17.6 || z > 20.6 || !clear(s, s.p, { x, z }, 0.17)) continue
+      if (
+        x < bounds[0] + 0.4 ||
+        x > 19.6 ||
+        z < -17.6 ||
+        z > bounds[3] - 0.4 ||
+        !clear(s, s.p, { x, z }, 0.17)
+      )
+        continue
       const chorus = []
       if (kind === 7) {
         for (const flank of [-1, 1]) {

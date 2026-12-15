@@ -1,6 +1,18 @@
 // A lane records a real wall face (and inward sign) or ceiling underside,
 // along with a walkable strip below it. Each room has two approaches.
 const lanes = {
+  'Medical Records': [
+    [-7, 3.11, 22.34, 31.5, 1],
+    [0.99, 4.83, 22.4, 31.6],
+  ],
+  'Theatre 9': [
+    [2.17, 3.16, 22.4, 27.21, 1],
+    [4.1, 4.81, 22.4, 31.5],
+  ],
+  Hydrotherapy: [
+    [20, 3.24, 22.38, 31.7, -1],
+    [15.85, 4.81, 22.4, 31.5],
+  ],
   Laundry: [
     [-17.2, 3.12, -8.69, -3.44, -1],
     [-23.76, 4.76, -7.51, -1.27],

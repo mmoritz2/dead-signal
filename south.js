@@ -1,3 +1,4 @@
+import { entryWalls } from './clinic-plan.js'
 import * as T from './assets/three.module.min.js'
 import { Batch, lit, neon, mesh, group, V } from './geometry.js'
 import { emitter } from './arsenal.js'
@@ -43,14 +44,17 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
   door(16, 10, Math.PI, 'COLD STORAGE', 'GRAND CINEMA')
   door(2, 13, -H, 'BOILER ROOM', 'TICKET HALL')
   door(11, 18, -H, 'COLD STORAGE', 'BOILER ROOM')
-  for (const [x, w, floor, wall] of [
+  for (const [x, z, w, d, h] of entryWalls) box(iron, W, x, h / 2, z, w, h, d, 0, 2.25)
+  door(-0.25, 21.16, Math.PI, 'MEDICAL RECORDS', 'TICKET HALL')
+  door(18.33, 21.16, Math.PI, 'HYDROTHERAPY', 'COLD STORAGE')
+  for (const [x, w, floor] of [
     [-2.5, 9, carpet, paper],
     [6.5, 9, stone, brick],
     [15.5, 9, tile, tile],
   ]) {
     box(floor, W, x, -0.1, 15.5, w, 0.2, 11, 0, 2.6)
     box(cement, 0x757778, x, 5.09, 15.5, w, 0.18, 11, 0, 2.3)
-    box(wall, W, x, 2.5, 21.16, w, 5, 0.32, 0, 2.25)
+
     for (const z of [11.6, 15.5, 19.4]) {
       box(iron, W, x, 4.77, z, 9, 0.38, 0.26, 0, 0.94)
       if (x < 0) continue
@@ -67,7 +71,7 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
   ])
     box(paper, W, -7.15, 2.5, z, 0.3, 5, d, 0, 2.4)
   // Ticket windows, marble counter, stacks of tickets and brass cage pendants.
-  for (const x of [-5.55, -3, -0.45]) {
+  for (const x of [-5.55, -3]) {
     box(wood, W, x, 1.88, 20.83, 2.5, 3.6, 0.26, 0, 1.8)
     box(ticket, W, x, 2.05, 20.64, 2.32, 2.48, 0.12, Math.PI)
     box(wood, W, x, 1.13, 20.42, 2.52, 0.17, 0.69, 0, 1)
@@ -77,7 +81,7 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
     b.ball(light, 0xffd189, x, 3.14, 17.78, 0.21, 0.135, 0.21)
     halo(x, 2.98, 17.78, 3.6, 0xffb249, 0.55)
   }
-  sign('ASHFORD   •   TICKETS', -3, 4.05, 20.49, 5, 0.69, Math.PI)
+  sign('ASHFORD   •   TICKETS', -4.275, 4.05, 20.49, 4.6, 0.69, Math.PI)
   box(wood, W, -3, 0.49, 15.75, 3.55, 0.98, 0.97, 0, 1.4)
   box(stone, 0xc6b997, -3, 1.031, 15.75, 3.7, 0.119, 1.05, 0, 1.3)
   shade(-3, 15.75, 6, 3)
@@ -134,7 +138,7 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
   front.box(ice, W, 0, 2.03, 0, 2.45, 2.96, 0.2, Math.PI)
   front.cyl(solid, 0x92adbd, 0.95, 1.51, -0.3, 0.035, 0.79)
   front.build(hatch)
-  for (const x of [12.62, 15.47, 18.32]) {
+  for (const x of [12.62, 15.47]) {
     box(iron, W, x, 2.08, 20.76, 2.74, 4.16, 0.46, 0, 1)
     if (x !== 15.47) box(tile, 0x8ac9de, x, 2.03, 20.44, 2.45, 2.96, 0.2, Math.PI)
     else box(solid, 0x040506, x, 2.02, 20.52, 2.49, 2.93, 0.088)
@@ -142,7 +146,7 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
     box(light, 0x9aefff, x, 3.81, 20.43, 2.01, 0.078, 0.12)
     if (x !== 15.47) cyl(solid, 0x92adbd, x + 0.95, 1.51, 20.14, 0.035, 0.79)
   }
-  sign('MORTUARY   /   KEEP SEALED', 15.47, 4.37, 20.48, 4.7, 0.57, Math.PI, '#acecf4')
+  sign('MORTUARY   /   KEEP SEALED', 14, 4.37, 20.48, 4.7, 0.57, Math.PI, '#acecf4')
   box(iron, W, 15, 1.3, 15.7, 1.7, 2.6, 3, 0, 1.4)
   shade(15, 15.7, 3.5, 5.2)
   for (const a of [-1, 1])

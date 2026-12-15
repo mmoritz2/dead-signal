@@ -5,7 +5,8 @@ import { glove } from './gloves.js'
 // A brushed, oxidized finish for Ashford's fictional salvage props.
 // Evaluate window and fluorescent reflections per eye using world directions
 // so highlights travel across the bevels as a tracked hand turns.
-function wornAlloy(map, wear, bright = false) {
+function wornAlloy(map, alloy, bright = false) {
+  const wear = alloy.wear
   if (!wear) return lit(map)
   const mat = lit(map, {
     bumpMap: map,
@@ -15,19 +16,22 @@ function wornAlloy(map, wear, bright = false) {
   })
   mat.customProgramCacheKey = () => 'ashford-metal'
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.roomProbe = alloy.environment
+    shader.uniforms.palms = { value: alloy.palms }
     shader.uniforms.scratches = { value: wear }
     shader.uniforms.polish = { value: bright ? 0.64 : 0.46 }
     shader.vertexShader =
-      'varying vec3 propBevel;\n' +
+      'varying vec3 propBevel,propWorld;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
     #include <begin_vertex>
     propBevel=abs(normal);
+    propWorld=(modelMatrix*vec4(position,1.)).xyz;
     `,
       )
     shader.fragmentShader =
-      'varying vec3 propBevel; uniform sampler2D scratches;uniform float polish;\n' +
+      'varying vec3 propBevel,propWorld; uniform samplerCube roomProbe;uniform vec3 palms[2];uniform sampler2D scratches;uniform float polish;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -72,8 +76,20 @@ function wornAlloy(map, wear, bright = false) {
         liveReflection+=pointLights[j].color*(.029*spread+.14*spread*spread*spread*spread)/(2.+d2);
       }
       #endif
-      float film=.21+.39*oil+.46*scuff+.35*grazing;
+      // Blend a soft concourse reflection with the current room's light.
+      float blur=clamp(3.8-2.5*oil-1.4*scuff, .7, 3.6);
+      vec3 station=textureLod(roomProbe,ref,blur).rgb;
+      steelRoom=.54*steelRoom+min(station*1.42,vec3(.48));
+      // Fingerprints interrupt the clear coat, even across polished corners.
+      vec2 whorl=(vMapUv-vec2(.52,.44))*vec2(2.2,1.);
+      float arc=length(whorl+vec2(.09*sin(whorl.y*6.),.03*sin(whorl.x*7.)));
+      float ridges=.5+.5*sin(arc*237.);
+      float prints=(1.-smoothstep(.05,.56,arc))*(.56+.44*ridges)*(1.-smoothstep(.008,.034,fwidth(arc)));
+      float film=(.21+.39*oil+.46*scuff+.35*grazing)*(1.-.34*prints);
+      steelRoom*=1.-.4*prints;
       outgoingLight+=(steelRoom*(.17+.66*scuff+.67*grazing)+min(liveReflection,vec3(.21))*film)*polish;
+      float palm=min(distance(propWorld,palms[0]),distance(propWorld,palms[1]));
+      outgoingLight*=mix(.32,1.,smoothstep(.034,.113,palm));
       #include <opaque_fragment>
     `,
         )
@@ -144,7 +160,7 @@ export function magazine(parent, alloy) {
     const model = new T.Group(),
       b = new Batch(),
       panel = bevel(b)
-    const steel = wornAlloy(alloy[1], alloy.wear, true),
+    const steel = wornAlloy(alloy[1], alloy, true),
       rubber = lit(alloy[2])
     panel(steel, 0x53595d, 0, 0, 0, 0.039, 0.15, 0.062, 0.005)
     panel(steel, 0x909596, 0, 0.068, 0, 0.041, 0.017, 0.063, 0.003)
@@ -194,8 +210,8 @@ function build(alloy, id) {
     upper = group(base),
     b = new Batch(),
     panel = bevel(b)
-  const blue = wornAlloy(alloy.patrol[1], alloy.wear)
-  const steel = wornAlloy(alloy[1], alloy.wear, true)
+  const blue = wornAlloy(alloy.patrol[1], alloy)
+  const steel = wornAlloy(alloy[1], alloy, true)
   const rubber = lit(alloy[2], { shininess: 14, specular: 0x292325, bumpMap: alloy[2], bumpScale: 0.0015 })
   const leather = lit(alloy[3], { shininess: 21, specular: 0x36312a, bumpMap: alloy[3], bumpScale: 0.0011 })
   const tube = (m, c, x, y, z, r, d, n = 20) => b.cyl(m, c, x, y, z, r, d, H, 0, n)

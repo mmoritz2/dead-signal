@@ -1,5 +1,5 @@
 import * as T from './assets/three.module.min.js'
-import { Batch, group, lit, mesh } from './geometry.js'
+import { Batch, group, lit, mesh, texture } from './geometry.js'
 
 // Estimate the elbow from a shoulder, tracked wrist and an outward bend.
 // The controller always owns the glove pose. Only the cloth follows this
@@ -78,6 +78,79 @@ function jacket(hand, canvas, side) {
 
 // Local frame: fingers extend down -Z, the thumb is uppermost and the
 // palm closes around the origin. Mirror the whole rig for the left glove.
+// The dial is a rigid part of the cuff. Its needle sits above the printed
+// graduations so a sideways glance still gives the correct reading.
+function fieldDial(root, metal, leather) {
+  const mount = group(root, -0.014, 0.0195, 0.127)
+  mount.rotation.x = -Math.PI / 2 + 0.48
+  const b = new Batch()
+  b.cyl(leather, 0x443f35, 0, 0, 0.001, 0.024, 0.008, Math.PI / 2, 0, 36)
+  b.cyl(metal, 0xab9982, 0, 0, 0.005, 0.023, 0.004, Math.PI / 2, 0, 40)
+  b.cyl(metal, 0x53575b, 0.023, 0, 0.002, 0.003, 0.006, 0, Math.PI / 2)
+  b.add(metal, 0xdcd0b4, new T.TorusGeometry(0.0206, 0.0013, 6, 40), 0, 0, 0.007)
+  for (let i = 0; i < 4; i++) {
+    const angle = i * Math.PI * 0.5 + 0.785
+    b.cyl(
+      metal,
+      0x958873,
+      0.0217 * Math.sin(angle),
+      0.0217 * Math.cos(angle),
+      0.0075,
+      0.0012,
+      0.001,
+      Math.PI / 2,
+      0,
+      8,
+    )
+  }
+  b.build(mount)
+  const dial = texture(384, 384, (c, w, h) => {
+    c.translate(w / 2, h / 2)
+    const g = c.createRadialGradient(-85, -100, 12, 0, 0, 214)
+    g.addColorStop(0, '#343933')
+    g.addColorStop(0.7, '#172022')
+    g.addColorStop(1, '#0b1011')
+    c.fillStyle = g
+    c.fillRect(-192, -192, 384, 384)
+    c.textAlign = 'center'
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40 - 0.5) * 4.65
+      c.fillStyle = i < 11 ? '#fd633c' : '#d3e7cc'
+      c.save()
+      c.rotate(a)
+      c.fillRect(i % 4 ? -1 : -3, -172, i % 4 ? 2 : 6, i % 4 ? 10 : 24)
+      c.restore()
+      if (i % 10 === 0) {
+        c.font = 'bold 29px monospace'
+        c.fillText(String(i * 2.5), 120 * Math.sin(a), -120 * Math.cos(a) + 10)
+      }
+    }
+    c.fillStyle = '#89c6b2'
+    c.font = 'bold 25px monospace'
+    c.fillText('ASHFORD', 0, 74)
+    c.fillStyle = '#eae2bf'
+    c.font = 'bold 33px monospace'
+    c.fillText('HP', 0, 111)
+    c.fillStyle = '#c65832'
+    c.fillRect(-20, -61, 40, 12)
+    c.fillRect(-6, -75, 12, 40)
+  })
+  const face = new T.MeshPhongMaterial({
+    map: dial,
+    emissiveMap: dial,
+    emissive: 0x969c8b,
+    shininess: 105,
+    specular: 0x3e4747,
+  })
+  mesh(mount, new T.CircleGeometry(0.0197, 48), face, 0, 0, 0.0072)
+  const needle = group(mount, 0, 0, 0.0076)
+  const amber = new T.MeshBasicMaterial({ color: 0xffcc78 })
+  mesh(needle, new T.BoxGeometry(0.001, 0.019, 0.00047), amber, 0, 0.0067, 0)
+  mesh(needle, new T.CylinderGeometry(0.0016, 0.0016, 0.0008, 12), amber).rotation.x = Math.PI / 2
+  return (s) => {
+    needle.rotation.z = 2.325 - 4.65 * Math.max(0, Math.min(1, s.hp * 0.01))
+  }
+}
 export function glove(parent, alloy, left = false) {
   const root = group(parent),
     hand = group(root)
@@ -227,9 +300,11 @@ export function glove(parent, alloy, left = false) {
   geo.computeVertexNormals()
   // Stitch the palms and finger guards in the skin shader so that the
   // reinforcement bends with the bones and costs no extra draws per digit.
+  const tension = { value: 0 }
   const panels = leather.clone()
   panels.customProgramCacheKey = () => 'ashford-glove'
   panels.onBeforeCompile = (shader) => {
+    shader.uniforms.tension = tension
     shader.uniforms.webbing = { value: meshTex }
     shader.vertexShader =
       'attribute float segment; varying float digit;\n' +
@@ -241,7 +316,7 @@ export function glove(parent, alloy, left = false) {
     `,
       )
     shader.fragmentShader =
-      'varying float digit; uniform sampler2D webbing;\n' +
+      'varying float digit; uniform float tension; uniform sampler2D webbing;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -279,7 +354,15 @@ export function glove(parent, alloy, left = false) {
       diffuseColor.rgb+=vec3(.107,.084,.053)*(seam*stitch+pipe*.63*smoothstep(.13,.56,sin(230.*q.y)));
       float band=abs(fract(q.y/.55+.5)-.5);
       diffuseColor.rgb*=1.-.61*digit*(1.-smoothstep(.013,.091,band));
-      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.116,.129,.147);
+      // Accordion creasing at flexion points. The thumb web folds
+      // obliquely across the palm as the fingertips curl inward.
+      float jointZone=digit*(1.-smoothstep(.029,.18,band));
+      float web=(1.-digit)*smoothstep(.37,.64,q.x)*(1.-smoothstep(.09,.32,abs(q.y-.48)));
+      float wrinkle=.5+.5*sin(145.*(q.y+.021*sin(q.x*17.))+web*(q.x*62.+8.*tension));
+      float compression=(.2+.8*tension)*max(web,jointZone)*inside;
+      diffuseColor.rgb*=1.+compression*(wrinkle-.64)*.75;
+      diffuseColor.rgb+=vec3(.013,.011,.007)*compression*wrinkle;
+      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.123,.138,.155);
     `,
         )
         .replace(
@@ -393,6 +476,7 @@ export function glove(parent, alloy, left = false) {
   const tips = curls.slice()
 
   function animate(dt, grasp, trigger, thumbTouch) {
+    tension.value = (curls[1] + curls[2] + curls[3]) / 3
     for (let j = 0; j < 5; j++) {
       const [base, middle, end] = digits[j]
       const requested = j === 0 ? trigger : j === 4 ? Math.max(grasp, thumbTouch * 0.64) : grasp
@@ -416,5 +500,5 @@ export function glove(parent, alloy, left = false) {
     }
   }
   animate(1, left ? 0 : 1, left ? 0 : 0.45, 0)
-  return { root, animate, curls, sleeve }
+  return { root, animate, curls, sleeve, vitals: left ? fieldDial(root, metal, leather) : null }
 }

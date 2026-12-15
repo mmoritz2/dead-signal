@@ -9,14 +9,14 @@ function occlusion() {
   const map = texture(1024, 1024, (c, w) => {
     c.fillStyle = 'white'
     c.fillRect(0, 0, w, w)
-    c.scale(w / 51, w / 40)
+    c.scale(w / 51, w / 52)
     c.translate(30, 18.5)
     for (const [x, z, b, d, height] of [
       ...walls,
       [1.5, -18.25, 37, 0.5, 6],
-      [-4.5, 21.25, 49, 0.5, 5],
+      [6.5, 33.25, 27, 0.5, 5],
       [-29.25, 2, 0.5, 39, 5],
-      [20.25, 2, 0.5, 39, 5],
+      [20.25, 8, 0.5, 51, 5],
     ]) {
       for (let i = 0; i < 13; i++) {
         const r = 0.014 + 0.007 * i * i * Math.min(1, height)
@@ -75,7 +75,7 @@ function patina(scene, surfaces, rust, plaster) {
             `
        #include <map_fragment>
        vec3 pWorld=buildingPoint;
-       vec2 uvPlan=(pWorld.xz+vec2(30.,18.5))/vec2(51.,40.);
+       vec2 uvPlan=(pWorld.xz+vec2(30.,18.5))/vec2(51.,52.);
        float contact=texture2D(contactField,vec2(uvPlan.x,1.-uvPlan.y)).r;
        float base=1.-smoothstep(0.,.94,pWorld.y);
        float ceiling=smoothstep(3.4,5.35,pWorld.y);
