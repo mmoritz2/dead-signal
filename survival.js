@@ -1,5 +1,5 @@
 // All gameplay distances are in metres. North is -Z.
-export const bounds = [-7, 20, -18, 21]
+export const bounds = [-17, 20, -18, 21]
 // The south passage connects the platform to the back of the auditorium.
 export const southWalls = [
   [-4.25, 10, 5.5, 0.38, 5],
@@ -47,7 +47,38 @@ export const beds = [
   [17.8, -6],
 ]
 export const boxes = { cache: [-2.15, 1.8], vault: [10.6, -14.9] }
+// The train's service door opens into the old west wing. Both entrances
+// are free, and the route never bypasses the north gate.
+export const westWalls = [
+  [-12, -14, 10, 8, 5],
+  [-7.19, -12.75, 0.43, 10.5, 5],
+  [-7.19, 6, 0.43, 21, 5],
+  [-7.19, 20.25, 0.43, 1.5, 5],
+  ...[0, 10].flatMap((z) => [
+    [-15.25, z, 3.5, 0.34, 5],
+    [-8.75, z, 3.5, 0.34, 5],
+  ]),
+]
+export const pews = [2.55, 4.94, 7.33].flatMap((z) => [-14.53, -9.47].map((x) => [x, z, 2.34, 0.64, 1]))
+export const bells = [
+  { x: -15.25, z: -3, room: 'Postmortem' },
+  { x: -15.68, z: 6.32, room: 'Chapel' },
+  { x: -15.23, z: 14.44, room: 'Lost Property' },
+]
+export const westProps = [
+  [-12, -6, 2.46, 1.08, 0.96],
+  [-16.49, -6, 1.02, 5.5, 2.9],
+  [-10.22, -9.52, 4.81, 0.96, 2.25],
+  ...pews,
+  [-16.5, 5, 0.87, 4.64, 1.21],
+  [-16.53, 15.5, 0.94, 10.5, 3.5],
+  [-9.79, 20.46, 5.2, 1, 3.5],
+  [-9.9, 13.47, 2.71, 0.96, 1.46],
+  [-13.7, 16.23, 2, 0.9, 1.04],
+]
 export const walls = [
+  ...westWalls,
+  ...westProps,
   ...southWalls,
   ...boilers.map(([x, z]) => [x, z, 2.1, 2.1, 4.8]),
   [-3, 15.75, 3.6, 1, 1.1],
@@ -195,21 +226,27 @@ export const guns = {
 }
 export const prizes = Object.keys(guns).filter((id) => id !== 'arc' && id !== 'siphon')
 export const room = (p) =>
-  p.z > 10
-    ? p.x < 2
-      ? 'Ticket Hall'
-      : p.x < 11
-        ? 'Boiler Room'
-        : 'Cold Storage'
-    : p.x < 7.2
-      ? p.z < -10
-        ? 'North Relay'
-        : 'Platform 04'
-      : p.z > 0
-        ? 'Grand Cinema'
-        : p.z > -10
-          ? 'Ward 6'
-          : 'Projection'
+  p.x < -7.2
+    ? p.z < 0
+      ? 'Postmortem'
+      : p.z < 10
+        ? 'Chapel'
+        : 'Lost Property'
+    : p.z > 10
+      ? p.x < 2
+        ? 'Ticket Hall'
+        : p.x < 11
+          ? 'Boiler Room'
+          : 'Cold Storage'
+      : p.x < 7.2
+        ? p.z < -10
+          ? 'North Relay'
+          : 'Platform 04'
+        : p.z > 0
+          ? 'Grand Cinema'
+          : p.z > -10
+            ? 'Ward 6'
+            : 'Projection'
 function syncDoors(s) {
   s.blocks = [
     ...walls,
@@ -283,7 +320,8 @@ function nav(s) {
     for (const a of [-1, 1])
       for (const b of [-1, 1]) {
         const p = vec(x + a * (w / 2 + 0.39), z + b * (d / 2 + 0.39))
-        if (p.x > -6.7 && p.x < 19.7 && p.z > -17.7 && p.z < bounds[3] - 0.3 && clear(s, p, p)) nodes.push(p)
+        if (p.x > bounds[0] + 0.3 && p.x < 19.7 && p.z > -17.7 && p.z < bounds[3] - 0.3 && clear(s, p, p))
+          nodes.push(p)
       }
   for (const p of nodes) p.links = nodes.filter((q) => p !== q && clear(s, p, q))
   s.nodes = nodes
@@ -311,7 +349,7 @@ function routes(s) {
   }
 }
 export function move(s, p, dx, dz, r = 0.32) {
-  p.x = clamp(p.x + dx, -7 + r, 20 - r)
+  p.x = clamp(p.x + dx, bounds[0] + r, bounds[1] - r)
   p.z = clamp(p.z + dz, bounds[2] + r, bounds[3] - r)
   for (const [x, z, w, d] of s.blocks) {
     const ox = w / 2 + r - Math.abs(p.x - x),
@@ -381,6 +419,9 @@ export function create(emit = () => {}, random = Math.random) {
     frightIn: 4.5,
     frightKind: -1,
     visitor: null,
+    bells: [],
+    roomShock: null,
+    shockTimes: [0, 0, 0],
     visitorIn: 1.9,
     visits: 0,
     lastRoom: 'Platform 04',
@@ -414,6 +455,8 @@ function spawn(s, ambush) {
     options = spawns.slice(0, s.gate ? 10 : 8)
   if (s.round > 1 || s.p.x > 7.5) options.push([9, 9], [17, 1.3])
   if (s.ward || s.power) options.push([19, -8], [14, -17])
+  if (s.p.x < -7.2)
+    options.push([-15, -8.7], [-8.55, -1.45], [-15.2, 1.34], [-8.25, 8.9], [-15.46, 19.77], [-9, 11.25])
   if (s.p.z > 10) options.push([-6, 20], [0.3, 11.1], [9.6, 20], [12.3, 11.3], [19, 20])
   let [x, z] = options[i < 3 ? i : (i * 7 + s.round * 3) % options.length]
   for (const [nx, nz] of options) {
@@ -423,7 +466,7 @@ function spawn(s, ambush) {
   }
   // Start in sight. On later waves prefer varied entrances a short walking route away.
   if (i === 0) z = -5.85
-  if (s.round > 1) {
+  if (s.round > 1 || s.p.x < -7.2) {
     const close = options.filter(([x, z]) => {
       const p = { x, z },
         distance = dist(p, s.p)
@@ -462,6 +505,10 @@ function spawn(s, ambush) {
     call: 1.25,
     speed: Math.min(2.2, 0.83 + s.round * 0.12 + (i % 3) * 0.08) * (fast ? 1.64 : heavy ? 0.78 : 1),
     stride: i,
+    pace: 0,
+    turn: 0,
+    moving: 0,
+    travel: 0,
     angle: Math.atan2(s.p.x - x, s.p.z - z),
     stun: 0,
     attack: 0,
@@ -475,6 +522,11 @@ function spawn(s, ambush) {
   } else s.emit('groan', { x, z })
 }
 export function objective(s) {
+  if (s.p.x < -7.2)
+    return s.bells.length < 3
+      ? 'Find the lost bells  ' + s.bells.length + '/3'
+      : 'Return via train or Ticket Hall'
+
   if (s.p.z > 10 && !s.claimed)
     return s.fuses.length === 2
       ? 'Claim Siphon · Boiler Room'
@@ -516,7 +568,7 @@ export function nearby(s) {
       }
       return { key, label: 'Mystery Box · ' + (fee ? fee + ' scrap' : 'Free draw'), cost: fee, lock: '' }
     }
-    if (s[key] || range > 2.15) continue
+    if (s[key] || range > 2.15 || s.p.x < -7.2) continue
     if (key === 'wallBuy' && s.gun === 'wraith') continue
     if ((key === 'voltRack' && s.gun === 'volt') || (key === 'rimeRack' && s.gun === 'rime')) continue
     if (key === 'foundry' && s.gun === 'siphon') continue
@@ -684,7 +736,7 @@ function loot(s, dt) {
       runner.angle = Math.atan2(s.p.x - runner.x, s.p.z - runner.z)
     }
   }
-  if (!s.enteredSouth && s.p.z > 10.5) {
+  if (!s.enteredSouth && s.p.z > 10.5 && s.p.x >= -7.2) {
     s.enteredSouth = true
     message(s, 'Two fuses unlock Siphon • follow the gold lights', 2.7)
     s.emit('knock', fuses[s.p.x > 11 ? 1 : 0])
@@ -795,7 +847,7 @@ export function pulse(s) {
 export function trace(s, o, d) {
   let length = Math.min(
       40,
-      (d.x > 0 ? 20 - o.x : -7 - o.x) / (d.x || -1e-9),
+      (d.x > 0 ? bounds[1] - o.x : bounds[0] - o.x) / (d.x || -1e-9),
       (d.z > 0 ? bounds[3] - o.z : bounds[2] - o.z) / (d.z || -1e-9),
       (d.y > 0 ? 7 - o.y : -o.y) / (d.y || -1e-9),
     ),
@@ -991,7 +1043,7 @@ function startHaunt(s) {
     for (const offset of [s.random() < 0.5 ? 0.58 : -0.58, 0, -0.83, 0.83, 1.7, -1.7, Math.PI]) {
       const x = s.p.x + Math.sin(theta + offset) * r,
         z = s.p.z - Math.cos(theta + offset) * r
-      if (x < -6.6 || x > 19.6 || z < -17.5 || z > 20.5 || !clear(s, s.p, { x, z }, 0.19)) continue
+      if (x < bounds[0] + 0.4 || x > 19.6 || z < -17.5 || z > 20.5 || !clear(s, s.p, { x, z }, 0.19)) continue
       s.dark = s.power ? 3.8 : 5.4
       s.haunt = { x, z, focus: 0, age: 0, lunged: false }
       s.emit('veil', s.haunt)
@@ -1046,7 +1098,8 @@ function arrive(s) {
       const a = yaw + offset * side
       const x = s.p.x + Math.sin(a) * distance,
         z = s.p.z - Math.cos(a) * distance
-      if (x < -6.58 || x > 19.58 || z < -17.58 || z > 20.58 || !clear(s, s.p, { x, z }, 0.22)) continue
+      if (x < bounds[0] + 0.42 || x > 19.58 || z < -17.58 || z > 20.58 || !clear(s, s.p, { x, z }, 0.22))
+        continue
       if (s.mobs.some((m) => dist(m, { x, z }) < 0.8)) continue
       s.visits++
       s.visitor = {
@@ -1194,14 +1247,70 @@ function tickTrain(s, dt) {
   )
     return
   const z = s.p.z + ((-6.72 - s.p.x) * s.view.z) / s.view.x
-  if (Math.abs(z) > 9.95 || !clear(s, s.p, { x: -6.72, z }, 0.04)) return
+  if (Math.abs(z) > 9.95 || (z > -8 && z < -4) || !clear(s, s.p, { x: -6.72, z }, 0.04)) return
   const window = { x: -6.72, z: Math.floor(z / 2) * 2 + 1, age: 0, hit: false }
   if (!clear(s, s.p, window, 0.04)) return
   s.train = window
   s.trainIn = 14 + 12 * s.random()
   s.emit('rattle', window)
 }
+const ambiences = [
+  { x: -12, z: -6, hit: 0.68, sound: 'sitUp' },
+  { x: -14.53, z: 4.94, hit: 0.78, sound: 'congregation' },
+  { x: -16, z: 18, hit: 0.53, sound: 'drawer' },
+]
+function tickWest(s, dt) {
+  const index = s.p.x >= -7.2 ? -1 : s.p.z < 0 ? 0 : s.p.z < 10 ? 1 : 2
+  if (
+    index >= 0 &&
+    !s.bells.includes(index) &&
+    dist(s.p, bells[index]) < 1.09 &&
+    clear(s, s.p, bells[index], 0.03)
+  ) {
+    s.bells.push(index)
+    s.emit('toll', bells[index])
+    s.score += 250
+    if (s.bells.length === 3) {
+      s.effects.shield = Math.max(s.effects.shield, 15)
+      s.scrap += 300
+      message(s, 'Three bells  •  +300 scrap and shield', 3)
+    } else message(s, 'Lost bell  ' + s.bells.length + '/3   •   +250', 2.1)
+  }
+  if (!s.jumps || s.roll || s.warning || s.haunt || s.effects.freeze || s.rest || s.fright || s.visitor) {
+    s.roomShock = null
+    return
+  }
+  const r = s.roomShock
+  if (r) {
+    r.age += dt
+    if (r.index !== index || r.age >= 3.34) {
+      s.roomShock = null
+      return
+    }
+    if (!r.struck && r.age >= r.hit) {
+      r.struck = true
+      s.emit(r.sound, r)
+    }
+    return
+  }
+  if (index < 0 || s.p.x > -8.35 || s.shockTimes[index] > s.time) return
+  const place = ambiences[index]
+  const d = dist(place, s.p)
+  const dot = (place.x - s.p.x) * s.view.x + (place.z - s.p.z) * s.view.z
+  if (index !== 1 && (d > 6.15 || dot < d * 0.49)) return
+  if (index === 1 && (s.p.z < 1.25 || s.p.z > 8.75)) return
+  if (s.mobs.some((m) => dist(s.p, m) < 1.85)) return
+  s.shockTimes[index] = s.time + 36 + s.random() * 12
+  s.roomShock = { index, ...place, age: 0, struck: false }
+  s.emit('unrest', s.roomShock)
+}
 function tickDread(s, dt) {
+  tickWest(s, dt)
+  if (s.roomShock) {
+    const darkness = s.roomShock.age < 1.36 ? 0.7 : 0.09
+    s.dread += (darkness - s.dread) * (1 - Math.exp(-dt * 4))
+    return
+  }
   tickTrain(s, dt)
   tickVisitor(s, dt)
   const h = s.visitor
@@ -1221,7 +1330,7 @@ function tickDread(s, dt) {
 // A world-space apparition never enters the target list or takes control of
 // the camera. Pick a clear lane at the start of the wind-up and commit to it.
 function tickFright(s, dt) {
-  if (s.visitor || s.train) return
+  if (s.visitor || s.train || s.roomShock) return
   if (!s.jumps || s.rest || s.effects.freeze || s.warning || s.haunt || s.roll) {
     if (s.fright) {
       s.fright = null
@@ -1237,14 +1346,14 @@ function tickFright(s, dt) {
     }
     const forward = Math.atan2(s.view.x, -s.view.z)
     const side = s.random() < 0.5 ? 1 : -1
-    const kind = (s.frightKind + 1 + Math.floor(s.random() * 2)) % 3
+    const kind = (s.frightKind + 1 + Math.floor(s.random() * 4)) % 5
     for (const angle of [side * 0.35, -side * 0.35, 0, side * 0.74, -side * 0.74]) {
       const theta = forward + angle,
         fx = Math.sin(theta),
         fz = -Math.cos(theta)
       const x = s.p.x + 3.12 * fx,
         z = s.p.z + 3.12 * fz
-      if (x < -6.6 || x > 19.6 || z < -17.6 || z > 20.6 || !clear(s, s.p, { x, z }, 0.17)) continue
+      if (x < bounds[0] + 0.4 || x > 19.6 || z < -17.6 || z > 20.6 || !clear(s, s.p, { x, z }, 0.17)) continue
       s.frightKind = kind
       s.fright = {
         x,
@@ -1277,11 +1386,11 @@ function tickFright(s, dt) {
   m.age += dt
   if (m.age < 0) return
   const t = m.age,
-    u = clamp(t / 0.49, 0, 1),
+    u = m.kind === 4 ? clamp((t - 0.23) / 0.29, 0, 1) : clamp(t / 0.49, 0, 1),
     p = u * u * (3 - 2 * u)
   const across =
     m.kind === 1 ? m.side * (1.06 - 1.4 * p) : m.kind === 0 ? m.side * 0.21 * Math.sin(p * Math.PI) : 0
-  const drift = 1.99 * p
+  const drift = m.kind === 4 ? 1.99 * p + 0.45 * Math.sin(Math.min(t / 0.23, 1) * Math.PI) : 1.99 * p
   m.x = m.fromX - drift * m.fx - m.fz * across
   m.z = m.fromZ - drift * m.fz + m.fx * across
   m.angle = Math.atan2(s.p.x - m.x, s.p.z - m.z)
@@ -1294,6 +1403,7 @@ function tickFright(s, dt) {
   if (!m.burst && t > 0.13) {
     m.burst = true
     s.emit('jolt', m)
+    if (m.kind >= 3) s.emit(m.kind === 3 ? 'scrabble' : 'doubleTake', m)
   }
   m.lift = m.kind === 2 ? 2.85 * (1 - p) ** 2 : m.kind === 0 ? -1.48 * (1 - p) : 0
   m.stride = drift * 4.6
@@ -1328,6 +1438,7 @@ export function tick(s, dt) {
   tickDread(s, dt)
   tickFright(s, dt)
   if (
+    !s.roomShock &&
     !s.visitor &&
     !s.train &&
     !s.fright &&
@@ -1380,11 +1491,22 @@ export function tick(s, dt) {
     m.stun = Math.max(0, m.stun - dt)
     if (m.ice) m.ice = Math.max(0, m.ice - dt)
     m.flash = Math.max(0, m.flash - dt)
-    if (m.stun) continue
+    const ox = m.x,
+      oz = m.z
+    if (m.stun) {
+      m.moving = 0
+      m.pace = 0
+      continue
+    }
     const goal = m.next || s.p,
       range = dist(s.p, m),
       distance = dist(m, goal)
-    m.angle = Math.atan2(goal.x - m.x, goal.z - m.z)
+    // Path following and body orientation are independent so a corner
+    // never snaps the entire pose through a right angle in one frame.
+    const heading = Math.atan2(goal.x - m.x, goal.z - m.z)
+    const turn = Math.atan2(Math.sin(heading - m.angle), Math.cos(heading - m.angle))
+    m.turn = turn
+    m.angle += clamp(turn * (1 - Math.exp(-dt * 11)), -dt * 6, dt * 6)
     if (m.boss && range < 10 && clear(s, m, s.p, 0) && (m.call -= dt) <= 0) {
       m.call = m.hp < m.maxHp / 2 ? 4.2 : 6.2
       s.warning = { ...s.p, radius: 2.15, left: 1.85 }
@@ -1402,11 +1524,10 @@ export function tick(s, dt) {
       }
     } else if (distance > 0.01 && m.attack <= 1.08) {
       const closing = (!s.pending && s.mobs.length === 1 && range > 7) || (m.boss && m.hp < m.maxHp / 2)
-      const step = Math.min(distance, m.speed * dt * (closing ? 1.65 : 1))
-      move(s, m, Math.sin(m.angle) * step, Math.cos(m.angle) * step, 0.3)
-      const previous = m.stride
-      m.stride += step * 4.6
-      if (range < 5 && Math.floor(previous / Math.PI) !== Math.floor(m.stride / Math.PI)) s.emit('step', m)
+      const limp = m.heavy ? 0.105 : m.fast ? 0.06 : 0.16 + 0.04 * (m.id % 3)
+      const transfer = 1 - limp * Math.sin(m.stride + m.id * 0.8) + 0.065 * Math.cos(2 * m.stride)
+      const step = Math.min(distance, m.speed * dt * (closing ? 1.65 : 1) * transfer)
+      move(s, m, Math.sin(heading) * step, Math.cos(heading) * step, 0.3)
     }
     for (const n of [...s.mobs, s.p])
       if (n !== m) {
@@ -1414,5 +1535,16 @@ export function tick(s, dt) {
           push = Math.min(dt * 2, (n === s.p ? 0.81 : 0.64) - r)
         if (push > 0 && r > 0) move(s, m, ((m.x - n.x) * push) / r, ((m.z - n.z) * push) / r, 0.3)
       }
+    // Advance the gait by distance actually travelled, including contact
+    // with other bodies. Feet stop cycling at walls and during a wind-up.
+    const moved = Math.hypot(m.x - ox, m.z - oz)
+    const pace = moved / Math.max(0.0001, dt)
+    m.pace = (m.pace || 0) + (pace - (m.pace || 0)) * (1 - Math.exp(-dt * 14))
+    m.moving = clamp(m.pace / 0.63, 0, 1)
+    const cycle = (m.fast ? 1.52 : m.heavy ? 1.14 : 1.23) * m.scale
+    const previous = m.stride
+    m.travel = (m.travel || 0) + moved
+    m.stride += (moved * (2 * Math.PI)) / cycle
+    if (range < 6 && Math.floor(previous / Math.PI) !== Math.floor(m.stride / Math.PI)) s.emit('step', m)
   }
 }

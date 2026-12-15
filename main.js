@@ -92,15 +92,16 @@ function billboard(w, h, width, height) {
   }
 }
 async function init() {
-  const [mats, outfit, velvet, film, faces, tatters, rain, annex] = await Promise.all([
+  const [mats, outfit, velvet, film, faces, tatters, rain, annex, west] = await Promise.all([
     atlas('surfaces'),
     atlas('alloy'),
     atlas('velvet'),
     new T.TextureLoader().loadAsync('./assets/reel.webp'),
-    new T.TextureLoader().loadAsync('./assets/revenants.webp'),
+    new T.TextureLoader().loadAsync('./assets/infected.webp'),
     new T.TextureLoader().loadAsync('./assets/tatters.webp'),
     atlas('rain'),
     atlas('annex'),
+    atlas('west'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -108,7 +109,7 @@ async function init() {
   renderer.xr.setReferenceSpaceType('local-floor')
   resize()
   film.colorSpace = T.SRGBColorSpace
-  stage = station(scene, mats, outfit, velvet, film, rain, annex)
+  stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces)
   crowd = infected(scene, faces, tatters)
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
@@ -452,7 +453,7 @@ function emit(type, p) {
     delta.normalize().dot(V().crossVectors(forward, up)),
     p,
   )
-  if (['jolt', 'screech', 'glass'].includes(type) && session) {
+  if (['jolt', 'screech', 'glass', 'sitUp', 'congregation', 'drawer'].includes(type) && session) {
     for (const controller of Object.values(hands))
       controller.source.gamepad?.hapticActuators?.[0]?.pulse(0.39, 88)
   }
@@ -659,8 +660,12 @@ function draw() {
       : offer?.phase === 'ready'
         ? (offer.near?.left || offer.near?.right ? 'Squeeze grip • ' : 'Reach for ') + G.guns[offer.id].name
         : ''
+  const crowded = s.mobs.some((m) => Math.hypot(m.x - s.p.x, m.z - s.p.z) < 1.6)
   const msg =
-    s.visitor?.phase === 'cry' &&
+    (s.visitor?.phase === 'cry' ||
+      s.roomShock ||
+      s.fright?.age >= 0 ||
+      (crowded && !s.roll && !s.haunt && !s.timer)) &&
     !danger &&
     s.ammo &&
     (!session || held.mode === 'free' || held.mode === 'braced')
@@ -833,6 +838,8 @@ window.render_game_to_text = () =>
           ward: s.ward,
           dark: s.dark,
           fright: s.fright,
+          roomShock: s.roomShock,
+          bells: s.bells,
           visitor: s.visitor,
           train: s.train,
           dread: s.dread,
@@ -871,7 +878,10 @@ window.render_game_to_text = () =>
           interaction: G.nearby(s),
           stations: G.stations,
           blocks: s.blocks,
-          infected: s.mobs.map(({ x, z, hp, stun, fast, heavy, attack, boss }) => ({
+          infected: s.mobs.map(({ x, z, hp, stun, fast, heavy, attack, boss, stride, angle, pace }) => ({
+            stride,
+            angle,
+            pace,
             x,
             z,
             hp,

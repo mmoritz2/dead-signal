@@ -107,6 +107,34 @@ export function createMix(ctx, out) {
       return true
     }
     switch (key) {
+      case 'unrest':
+        hushUntil = now + 1.17
+        ambience.gain.setTargetAtTime(0.013, now, 0.09)
+        clip('breath', 0.26, p, 0.92)
+        return clip('hinge', 0.19, p, 1.24)
+      case 'sitUp':
+        clip('thud', 0.48, p, 0.72)
+        clip('shriek', 0.48, p, 0.93, 0.035)
+        return clip('crash', 0.24, p, 1.63, 0.26)
+      case 'congregation':
+        clip('bell', 0.32, p, 0.48)
+        for (const sign of [-1, 1]) {
+          const side = { x: -12 + sign * 2.5, z: 5 }
+          clip('snap', 0.31, side, 0.65 + sign * 0.12, 0.084 + sign * 0.057)
+          clip('murmur', 0.32, side, 1 + sign * 0.29, 0.29 + sign * 0.21)
+        }
+        return clip('veil', 0.24, p, 0.74)
+      case 'drawer':
+        clip('crash', 0.31, p, 0.91)
+        clip('snarl', 0.47, p, 0.78, 0.09)
+        return clip('lock', 0.32, p, 0.7, 0.28)
+      case 'scrabble':
+        return clip('scrape', 0.32, p, 1.49)
+      case 'doubleTake':
+        return clip('snarl', 0.34, p, 1.33, 0.27)
+      case 'toll':
+        clip('bell', 0.46, p, 0.72)
+        return clip('bell', 0.26, p, 1.08, 0.46)
       case 'summon':
         hushUntil = now + 1.3
         ambience.gain.setTargetAtTime(0.019, now, 0.095)
@@ -276,7 +304,7 @@ export function createMix(ctx, out) {
       clip('step', 0.115, null, 1.25 * vary(), 0, foot++ % 2 ? 0.24 : -0.24)
     }
     if (t < nextBeat) return
-    const hall = ['Platform 04', 'Ticket Hall', 'Grand Cinema'].includes(room(s.p))
+    const hall = ['Platform 04', 'Ticket Hall', 'Grand Cinema', 'Chapel', 'Postmortem'].includes(room(s.p))
     wet.gain.setTargetAtTime(s.dark ? 0.49 : hall ? 0.31 : 0.16, ctx.currentTime, 0.25)
     let closest,
       range = Infinity

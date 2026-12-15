@@ -143,7 +143,7 @@ export function sound(key, pan = 0, point = null) {
     hiss(684, 92, 0.28, 0.19)
     return
   }
-  if (key === 'screech') {
+  if (['sitUp', 'congregation', 'drawer', 'screech'].includes(key)) {
     voice(178, 34, 1.36, 0.29, pan)
     voice(944, 287, 0.83, 0.057, pan, 0.09, 'triangle')
     return

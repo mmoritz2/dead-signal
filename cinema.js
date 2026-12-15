@@ -267,6 +267,14 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
     }
     lamp.intensity *= 1 - 0.91 * s.dread
     screen.color.multiplyScalar(1 - 0.94 * s.dread)
+    if (s.p.x < -5.3 && s.p.z >= -10) {
+      const i = s.p.z < 0 ? 0 : s.p.z < 10 ? 1 : 2
+      const r = s.roomShock
+      const burst = r?.struck ? Math.exp(-5 * (r.age - r.hit)) : 0
+      lamp.position.set(-12.14, [3.02, 3.65, 3.45][i], [-5.8, 5, 16.48][i])
+      lamp.color.setHex(burst > 0.51 ? 0xfe4220 : [0x9de4ed, 0xff7a37, 0xffc87e][i])
+      lamp.intensity = (s.dark ? 7 : [45, 33, 47][i]) * (1 - 0.76 * s.dread) + burst * 34
+    }
     updateBoxes(s, camera, hand)
   }
 }

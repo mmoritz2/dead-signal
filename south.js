@@ -60,7 +60,12 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
       halo(x, 4.13, z, 3.2, x > 11 ? 0x8cefff : 0xff5022, 0.46)
     }
   }
-  for (const x of [-7.15, 20.15]) box(x < 0 ? paper : tile, W, x, 2.5, 15.5, 0.3, 5, 11, 0, 2.4)
+  box(tile, W, 20.15, 2.5, 15.5, 0.3, 5, 11, 0, 2.4)
+  for (const [z, d] of [
+    [13.25, 6.5],
+    [20.25, 1.5],
+  ])
+    box(paper, W, -7.15, 2.5, z, 0.3, 5, d, 0, 2.4)
   // Ticket windows, marble counter, stacks of tickets and brass cage pendants.
   for (const x of [-5.55, -3, -0.45]) {
     box(wood, W, x, 1.88, 20.83, 2.5, 3.6, 0.26, 0, 1.8)

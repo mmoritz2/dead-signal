@@ -1,3 +1,4 @@
+import { westWing } from './west.js'
 import { trainGlass } from './passenger.js'
 import { cinema } from './cinema.js'
 import { south } from './south.js'
@@ -47,7 +48,7 @@ function wetStone(paving, water) {
   }
   return light
 }
-export function station(scene, maps, outfit, velvet, film, rain, annex) {
+export function station(scene, maps, outfit, velvet, film, rain, annex, west, faces) {
   const [tile, iron, paving, stone] = maps.map((t) => lit(t))
   const b = new Batch(),
     box = b.box.bind(b),
@@ -157,8 +158,14 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
     box(iron, white, 0, 1, z, 14, 2, 0.3, 0, 2)
   }
   for (const x of [-7.2]) {
-    box(tile, white, x, 3, -4, 0.38, 6, 28, 0, 2.8)
-    for (const y of [0.25, 1.12, 3.32, 4.4]) box(iron, white, x, y, -4, 0.48, 0.17, 28, 0, 1)
+    for (const [z, d] of [
+      [-12.75, 10.5],
+      [2.75, 14.5],
+    ]) {
+      box(tile, white, x, 3, z, 0.38, 6, d, 0, 2.8)
+      for (const y of [0.25, 1.12, 3.32, 4.4]) box(iron, white, x, y, z, 0.48, 0.17, d, 0, 1)
+    }
+    box(tile, white, x, 4.5, -6, 0.38, 3, 3, 0, 2.8)
     for (let j = 0; j < 4; j++)
       cyl(iron, j === 1 ? 0xffb090 : 0xceefff, x * 0.93, 4.85 + j * 0.25, -4, 0.086, 28, H)
   }
@@ -242,10 +249,16 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
   }
   const neonGlass = neon(rain[3])
   // Westbound rolling stock.
-  box(iron, white, -7.33, 1.91, 0, 0.7, 3.82, 19.9, 0, 2)
-  for (const y of [0.35, 0.62, 1.38, 3.18, 3.56])
-    box(solid, y === 1.38 ? brass : 0x782519, -6.94, y, 0, 0.12, 0.13, 19.9)
+  for (const [z, d] of [
+    [-8.725, 2.45],
+    [2.725, 14.45],
+  ]) {
+    box(iron, white, -7.33, 1.91, z, 0.7, 3.82, d, 0, 2)
+    for (const y of [0.35, 0.62, 1.38, 3.18, 3.56])
+      box(solid, y === 1.38 ? brass : 0x782519, -6.94, y, z, 0.12, 0.13, d)
+  }
   for (let j = -9; j <= 9; j += 2) {
+    if (j === -7 || j === -5) continue
     box(solid, steel, -6.9, 2.32, j, 0.15, 1.35, 1.72)
     box(iron, white, -6.82, 2.32, j, 0.065, 1.23, 1.59)
     box(neonGlass, j % 3 === 0 ? 0xab5227 : 0x40606a, -6.78, 2.32, j, 1.45, 1.1, 0.02, H)
@@ -367,6 +380,8 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
     for (let j = 0; j < 250; j++) ctx.fillRect(Math.random() * w, Math.random() * h, Math.random() * 65, 0.9)
   })
   const windowHit = trainGlass(scene, rain[0])
+  const hospital = westWing(scene, maps, velvet, west, faces, { sign, halo, dark })
+  sign('←   WEST WING', -3.75, 3.39, 0.43, 2.25, 0.46, 0, '#ffc482')
   const extension = south(scene, maps, outfit, velvet, annex, { halo, sign, dark })
   const wing = cinema(scene, maps, outfit, velvet, film, { point, halo, sign, shaft, dark })
   b.build(scene)
@@ -398,6 +413,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
     door.visible = !s.gate
     wing(s, camera, hand)
     extension(s, camera)
+    hospital(s, camera)
     const night = s.dark > 0
     const d = s.dread
     windowHit(s)
