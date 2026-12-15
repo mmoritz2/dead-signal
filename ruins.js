@@ -9,13 +9,13 @@ function occlusion() {
   const map = texture(1024, 1024, (c, w) => {
     c.fillStyle = 'white'
     c.fillRect(0, 0, w, w)
-    c.scale(w / 40, w / 40)
-    c.translate(18, 18.5)
+    c.scale(w / 51, w / 40)
+    c.translate(30, 18.5)
     for (const [x, z, b, d, height] of [
       ...walls,
       [1.5, -18.25, 37, 0.5, 6],
-      [1.5, 21.25, 37, 0.5, 5],
-      [-17.25, 2, 0.5, 39, 5],
+      [-4.5, 21.25, 49, 0.5, 5],
+      [-29.25, 2, 0.5, 39, 5],
       [20.25, 2, 0.5, 39, 5],
     ]) {
       for (let i = 0; i < 13; i++) {
@@ -30,7 +30,7 @@ function occlusion() {
   map.colorSpace = T.NoColorSpace
   return map
 }
-function patina(scene, surfaces, rust) {
+function patina(scene, surfaces, rust, plaster) {
   const field = occlusion()
   const visited = new Set()
   scene.traverse((o) => {
@@ -52,23 +52,30 @@ function patina(scene, surfaces, rust) {
       previous.call(this, shader, renderer)
       shader.uniforms.contactField = { value: field }
       shader.uniforms.oxide = { value: rust }
+      shader.uniforms.plasterRelief = { value: plaster }
       shader.vertexShader =
-        'varying vec3 buildingPoint;\n' +
+        'varying vec3 buildingPoint; varying vec2 grainUV;\n' +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
           `
        #include <begin_vertex>
        buildingPoint=(modelMatrix*vec4(position,1.)).xyz;
+       // Independent of the box UVs, across adjacent panels. Only one
+       // detail lookup in the fragment shader for all three projections.
+       vec3 faceN=abs(mat3(modelMatrix)*normal);
+       grainUV=(faceN.y>max(faceN.x,faceN.z)?buildingPoint.xz:
+              vec2(buildingPoint.x+buildingPoint.z,buildingPoint.y))*vec2(.636,.725);
      `,
         )
       shader.fragmentShader =
-        'varying vec3 buildingPoint; uniform sampler2D contactField; uniform sampler2D oxide;\n' +
-        shader.fragmentShader.replace(
-          '#include <map_fragment>',
-          `
+        'varying vec3 buildingPoint; varying vec2 grainUV; uniform sampler2D contactField; uniform sampler2D oxide; uniform sampler2D plasterRelief;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <map_fragment>',
+            `
        #include <map_fragment>
        vec3 pWorld=buildingPoint;
-       vec2 uvPlan=(pWorld.xz+vec2(18.,18.5))/40.;
+       vec2 uvPlan=(pWorld.xz+vec2(30.,18.5))/vec2(51.,40.);
        float contact=texture2D(contactField,vec2(uvPlan.x,1.-uvPlan.y)).r;
        float base=1.-smoothstep(0.,.94,pWorld.y);
        float ceiling=smoothstep(3.4,5.35,pWorld.y);
@@ -78,9 +85,22 @@ function patina(scene, surfaces, rust) {
        float buildUp=clamp(ceiling*.32+base*.64+.29*stain,0.,.86);
        diffuseColor.rgb*=mix(vec3(1.),vec3(.51,.41,.32)+dirt*1.65,buildUp);
        diffuseColor.rgb*=mix(1.,.24+.76*contact,base);
-       diffuseColor.rgb*=.84+.36*stain;
+       vec3 chip=texture2D(plasterRelief,grainUV).rgb;
+       float grit=smoothstep(.015,.32,chip.g);
+       float salt=clamp(base*.45+stain*.5+ceiling*.29,0.,1.);
+       float wetPatch=smoothstep(.23,.79,salt+grit*.33)*(.38+.62*grit);
+       diffuseColor.rgb*=(.74+.32*stain+grit*.29)*(1.-.31*wetPatch);
+       diffuseColor.rgb*=mix(vec3(1.),vec3(.48,.41,.34)+chip*2.55,salt*.69);
+       diffuseColor.rgb*=1.-.33*(1.-grit)*exp(-3.*max(.0,pWorld.y));
      `,
-        )
+          )
+          .replace(
+            '#include <specularmap_fragment>',
+            `
+        #include <specularmap_fragment>
+        specularStrength*=.31+2.57*wetPatch+grit*.29;
+        `,
+          )
     }
   })
 }
@@ -151,7 +171,7 @@ function notices(rand) {
   return lit(t, { alphaTest: 0.46, side: T.DoubleSide, specular: 0x0a0a0a })
 }
 
-export function ruins(scene, maps, decay, velvet, dark) {
+export function ruins(scene, maps, decay, velvet, dark, exchange) {
   let seed = 29031
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const [, tile, slab, rust] = decay
@@ -211,7 +231,7 @@ export function ruins(scene, maps, decay, velvet, dark) {
     [-5.28, 9.785, Math.PI],
     [8.83, 9.775, Math.PI],
     [19.98, -2, -H],
-    [-16.96, -1.93, H],
+    [-16.8, -3.65, H],
     [-7.51, 11.64, -H],
     [2.21, 18.1, H],
     [17.9, 10.22, 0],
@@ -395,7 +415,7 @@ export function ruins(scene, maps, decay, velvet, dark) {
     part.userData.smallDebris =
       part.material === masonry || part.material === ceramic || part.material === dark
   }
-  patina(scene, [...maps, velvet[1], velvet[2], velvet[3]], rust)
+  patina(scene, [...maps, ...exchange, velvet[1], velvet[2], velvet[3]], rust, exchange[1])
   const frustum = new T.Frustum(),
     projection = new T.Matrix4()
   return (camera) => {

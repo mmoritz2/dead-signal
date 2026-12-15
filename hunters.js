@@ -1,6 +1,18 @@
 // A lane records a real wall face (and inward sign) or ceiling underside,
 // along with a walkable strip below it. Each room has two approaches.
 const lanes = {
+  Laundry: [
+    [-17.2, 3.12, -8.69, -3.44, -1],
+    [-23.76, 4.76, -7.51, -1.27],
+  ],
+  Isolation: [
+    [-17.2, 3.2, 1.35, 8.64, -1],
+    [-23.26, 4.76, 1.32, 8.61],
+  ],
+  Dispatch: [
+    [-17.2, 3.35, 13.53, 19.59, -1],
+    [-21.79, 4.76, 11.36, 19.5],
+  ],
   'Platform 04': [
     [-6.74, 3.34, -3.56, 4.06, 1],
     [1.98, 5.15, -6.7, 1.56],

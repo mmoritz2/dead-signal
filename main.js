@@ -97,21 +97,36 @@ function billboard(w, h, width, height) {
   }
 }
 async function init() {
-  const [decay, outfit, velvet, film, faces, tatters, rain, annex, west, salvage, fieldwear] =
-    await Promise.all([
-      atlas('derelict'),
-      atlas('alloy'),
-      atlas('velvet'),
-      new T.TextureLoader().loadAsync('./assets/reel.webp'),
-      new T.TextureLoader().loadAsync('./assets/infected.webp'),
-      new T.TextureLoader().loadAsync('./assets/tatters.webp'),
-      atlas('rain'),
-      atlas('annex'),
-      atlas('west'),
-      new T.TextureLoader().loadAsync('./assets/salvage.webp'),
-      atlas('fieldwear'),
-      document.fonts.load('24px Anton'),
-    ])
+  const [
+    decay,
+    outfit,
+    velvet,
+    film,
+    faces,
+    tatters,
+    rain,
+    annex,
+    west,
+    salvage,
+    fieldwear,
+    exchange,
+    masks,
+  ] = await Promise.all([
+    atlas('derelict'),
+    atlas('alloy'),
+    atlas('velvet'),
+    new T.TextureLoader().loadAsync('./assets/reel.webp'),
+    new T.TextureLoader().loadAsync('./assets/infected.webp'),
+    new T.TextureLoader().loadAsync('./assets/tatters.webp'),
+    atlas('rain'),
+    atlas('annex'),
+    atlas('west'),
+    new T.TextureLoader().loadAsync('./assets/salvage.webp'),
+    atlas('fieldwear'),
+    atlas('exchange'),
+    atlas('porcelain'),
+    document.fonts.load('24px Anton'),
+  ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   cameraFX = bodyCamera(renderer)
   renderer.xr.enabled = true
@@ -129,7 +144,7 @@ async function init() {
   outfit.wear.wrapS = outfit.wear.wrapT = T.MirroredRepeatWrapping
   outfit.wear.anisotropy = 8
   outfit.field = fieldwear
-  stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces, decay)
+  stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces, decay, exchange)
   // The architecture is already batched by material. Only opaque scenery
   // casts a flashlight shadow. Keep controller props clear of the beam.
   scene.traverse((obj) => {
@@ -138,7 +153,7 @@ async function init() {
       obj.receiveShadow = true
     }
   })
-  crowd = infected(scene, faces, tatters, salvage)
+  crowd = infected(scene, faces, tatters, salvage, masks)
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
@@ -495,7 +510,19 @@ function emit(type, p) {
     p,
   )
   if (
-    ['jolt', 'screech', 'glass', 'sitUp', 'congregation', 'drawer', 'dive', 'landing'].includes(type) &&
+    [
+      'jolt',
+      'screech',
+      'glass',
+      'sitUp',
+      'congregation',
+      'drawer',
+      'dive',
+      'landing',
+      'drum',
+      'rattleBars',
+      'deadAir',
+    ].includes(type) &&
     session
   ) {
     for (const controller of Object.values(hands))
@@ -931,6 +958,7 @@ window.render_game_to_text = () =>
           fright: s.fright,
           roomShock: s.roomShock,
           bells: s.bells,
+          circuits: s.circuits,
           visitor: s.visitor,
           train: s.train,
           dread: s.dread,
@@ -970,7 +998,28 @@ window.render_game_to_text = () =>
           stations: G.stations,
           blocks: s.blocks,
           infected: s.mobs.map(
-            ({ x, z, hp, stun, fast, heavy, attack, boss, stride, angle, pace, breed, y, hunt }) => ({
+            ({
+              x,
+              z,
+              hp,
+              stun,
+              fast,
+              heavy,
+              attack,
+              boss,
+              stride,
+              angle,
+              pace,
+              breed,
+              y,
+              hunt,
+              mask,
+              listen,
+              unmasked,
+            }) => ({
+              mask,
+              listen,
+              unmasked,
               breed,
               y,
               hunt,

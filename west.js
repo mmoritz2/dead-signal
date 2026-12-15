@@ -87,7 +87,7 @@ export function westWing(scene, maps, velvet, atlas, faces, { sign, halo, dark }
       parent = rooms[i]
     box(i === 2 ? wood : paving, W, -12, -0.1, z, 10, 0.2, depth, 0, 2.15)
     box(rock, 0x746660, -12, 5.11, z, 10, 0.22, depth, 0, 2)
-    box(wall, W, -17.13, 2.5, z, 0.26, 5, depth, 0, 3.3)
+    // The west wall and its two openings belong to the service wing.
     if (i !== 1) {
       for (const [Z, D] of i === 0
         ? [
@@ -111,7 +111,7 @@ export function westWing(scene, maps, velvet, atlas, faces, { sign, halo, dark }
     }
     for (const u of [-1, 0, 1]) {
       box(iron, W, -12, 4.68, z + 3.45 * u, 10, 0.24, 0.26, 0, 0.86)
-      if (i === 1 && u === 0) continue
+      if ((i === 0 && u === 1) || (i === 2 && u === -1) || (i === 1 && u === 0)) continue
       cyl(iron, W, -16.61, 2.44, z + 3.45 * u, 0.105, 4.88)
       box(iron, W, -16.81, 0.18, z + 3.45 * u, 0.37, 0.35, 0.37)
     }
@@ -317,7 +317,7 @@ export function westWing(scene, maps, velvet, atlas, faces, { sign, halo, dark }
 
   // A floor-to-ceiling wall of brass card drawers. One slides out on its own.
   const archive = rooms[2]
-  for (let i = 0; i < 4; i++) {
+  for (let i = 1; i < 4; i++) {
     const z = 11.57 + i * 2.62
     box(drawers, W, -16.54, 1.69, z, 2.63, 3.38, 0.96, H)
     box(wood, W, -16.48, 3.4, z, 2.63, 0.18, 1.09, H, 0.72)

@@ -843,7 +843,46 @@ function eyeLight(material, id) {
   return power
 }
 
-export function infected(scene, faces, tatters, salvage) {
+// Trace the brow and jaw of the full-resolution skull, bridging the open
+// mouth. The porcelain stays rigid and can separate from the moving face.
+function castMask(skull) {
+  const shell = new T.PlaneGeometry(1, 1, 28, 47)
+  const { position, uv } = shell.attributes,
+    scan = skull.attributes.position
+  for (let i = 0; i < position.count; i++) {
+    const source = (50 - Math.floor(i / 29)) * 67 + 19 + (i % 29)
+    const x = scan.getX(source),
+      y = scan.getY(source),
+      z = scan.getZ(source)
+    const bridge = 0.026 * bell(x / 0.039, (y + 0.061) / 0.018)
+    position.setXYZ(i, x * 1.112, y, z + 0.016 + bridge)
+    uv.setXY(i, 0.5 + 3.84 * x, 0.5 + (y - 0.009) * 3.62)
+  }
+  shell.computeVertexNormals()
+  return shell
+}
+function glaze(map) {
+  const mat = new T.MeshPhongMaterial({
+    map,
+    bumpMap: map,
+    bumpScale: 0.0012,
+    specular: 0x56534c,
+    shininess: 61,
+    side: T.DoubleSide,
+  })
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+    // Cut through the dark sockets so the pupils can track the viewer.
+    if(diffuseColor.r<.009 && abs(vMapUv.y-.59)<.115)discard;
+    `,
+    )
+  }
+  return mat
+}
+
+export function infected(scene, faces, tatters, salvage, masks) {
   for (const map of [faces, tatters]) {
     map.colorSpace = T.SRGBColorSpace
     map.anisotropy = 4
@@ -873,6 +912,37 @@ export function infected(scene, faces, tatters, salvage) {
   }
   const costumes = [clothes(false), clothes(true)]
   const heads = landmarks.map((_, id) => [skull(id, false), skull(id, true)])
+  const porcelain = castMask(heads[0][0]),
+    glazes = masks.map(glaze)
+  // These figures occupy the washer, cells and switchboard desk.
+  // Pool them like the crowd without adding targets to the wave.
+  const trapped = {
+    id: 27,
+    x: -23.85,
+    z: -8.48,
+    angle: 0,
+    scale: 1.21,
+    stride: 0,
+    pace: 0,
+    moving: 0,
+    flash: 0,
+    stun: 0,
+    attack: 0,
+  }
+  const figures = [0, 1, 2, 3].map((i) => ({
+    id: 24 + i,
+    mask: i === 1 ? 2 : i === 3 ? 0 : undefined,
+    x: i === 3 ? -24.52 : -26.66,
+    z: i === 3 ? 17.12 : 1.88 + i * 3.12,
+    angle: i === 3 ? PI : PI / 2,
+    scale: i === 3 ? 1.074 : 1.03,
+    stride: 0,
+    pace: 0,
+    moving: 0,
+    flash: 0,
+    stun: 0,
+    attack: 0,
+  }))
   const pools = landmarks.map(() => []),
     active = new Map()
   const cap = new T.Group(),
@@ -911,6 +981,8 @@ export function infected(scene, faces, tatters, salvage) {
     const eyes = eyeLight(skin, id)
     edgeLight(fabric, salvage, id)
     const head = mesh(body, heads[id][0], skin, 0, 0.699, 0.119)
+    const mask = mesh(head, porcelain, glazes[0])
+    mask.visible = false
     const chest = mesh(body, costume.chest, fabric)
     const limbs = []
     for (const a of [-1, 1]) {
@@ -925,24 +997,49 @@ export function infected(scene, faces, tatters, salvage) {
     root.traverse((obj) => {
       if (obj.isMesh) obj.castShadow = obj.receiveShadow = true
     })
-    return { id, root, body, hips, head, limbs, skin, fabric, eyes, chest }
+    return { id, root, body, hips, head, mask, limbs, skin, fabric, eyes, chest }
   }
 
   return (s, eye) => {
     stamps.count = 0
     const all = [...s.mobs, ...s.dead]
     if (s.fright?.age >= 0) all.push(s.fright)
+    const r = s.roomShock
+    if (r?.index === 3) {
+      const push = smooth(r.age, 0.64, 0.94) * (1 - smooth(r.age, 1.78, 2.65))
+      if (push > 0) {
+        trapped.z = -10.74 + 2.36 * push
+        trapped.attack = max(0, 1.09 - r.age + 0.96)
+        all.push(trapped)
+      }
+    }
+    if (r && (r.index === 4 || r.index === 5)) {
+      for (const [i, f] of figures.entries()) {
+        if ((i === 3) !== (r.index === 5)) continue
+        const elapsed = r.age - r.hit - (i === 3 ? 0 : 0.113 * abs(1 - i))
+        const bolt = smooth(elapsed, -0.19, 0.07) * (1 - smooth(elapsed, 0.68, 1.68))
+        f.crouch = 1 - bolt
+        f.attack = elapsed < -0.56 ? 0 : max(0, 1.09 - elapsed)
+        if (i !== 3) f.x = -26.95 + 0.216 * bolt
+        all.push(f)
+      }
+    }
     for (const [m, rig] of active)
       if (!all.includes(m)) {
         active.delete(m)
         rig.root.visible = false
+        rig.mask.visible = false
+        rig.head.add(rig.mask)
         pools[rig.id].push(rig)
       }
     for (const m of all) {
       if (!active.has(m)) {
         const id = m.breed ? (m.breed === 'Skitter' ? 2 : 0) : m.boss ? 3 : [0, 2, 1, 3][m.id % 4]
         const actor = pools[id].pop() || model(id)
-        for (const leg of actor.limbs) leg.plant = null
+        for (const leg of actor.limbs) {
+          leg.plant = null
+          leg.thigh.visible = true
+        }
         actor.time = s.time
         active.set(m, actor)
       }
@@ -1121,10 +1218,58 @@ export function infected(scene, faces, tatters, salvage) {
         0.13 + 0.21 * twitch + 0.22 * (1 - reach) + 0.64 * wind + 0.68 * strike + (m.hunt?.coil ?? 0) * 0.62,
       )
 
+      if (m === trapped) {
+        hips.position.set(0.03 * sin(time * 6), 0.828, 0)
+        body.rotation.set(0.862 + 0.046 * breath, 0, 0.09 * sin(time * 8))
+        head.rotation.set(-0.9 + 0.06 * breath, 0.21 * sin(time * 6), 0.49 + 0.12 * sin(13 * time))
+        head.morphTargetInfluences[0] = 0.8 + 0.19 * sin(16 * time)
+      }
+      if (m.crouch != null) {
+        hips.position.y -= 0.47 * m.crouch
+        body.rotation.x += 0.63 * m.crouch
+        head.rotation.x += 0.59 * m.crouch
+        head.rotation.z += 0.47 * favor * (1 - m.crouch)
+      }
+      const mask = rig.mask
+      const gap = m.unmasked == null ? 0 : max(0, time - m.unmasked)
+      mask.visible = m.mask != null && gap < 0.596
+      if (m.mask != null) {
+        const tilt = smooth(m.listen || 0, 0.02, 0.55) * (1 - smooth(gap, 0, 0.15)) * (1 - fall)
+        head.rotation.z += favor * 0.7 * tilt
+        head.rotation.y += 0.09 * tilt * sin(time * 27)
+        if (m.unmasked != null) {
+          const scream = smooth(gap, 0, 0.17) * (1 - smooth(gap, 0.54, 1.31)) * (1 - fall)
+          head.rotation.x -= 0.39 * scream
+          head.morphTargetInfluences[0] = max(head.morphTargetInfluences[0], scream)
+        }
+        if (mask.visible) {
+          mask.material = glazes[m.mask]
+          if (m.unmasked == null) {
+            mask.position.setScalar(0)
+            mask.quaternion.identity()
+            mask.scale.setScalar(1)
+          } else {
+            // Detach in world space so the falling shell cannot follow a turn.
+            if (mask.parent === head) {
+              scene.attach(mask)
+              rig.release = mask.position.clone()
+              rig.releaseAngle = m.angle
+            }
+            mask.position.copy(rig.release)
+            mask.position.y += 0.14 * gap - 4.9 * gap * gap
+            mask.position.x += sin(rig.releaseAngle) * gap * 1.84
+            mask.position.z += cos(rig.releaseAngle) * gap * 1.84
+            mask.rotation.set(-gap * 7, rig.releaseAngle, gap * favor * 3, 'YXZ')
+          }
+        }
+      }
       if (m.hunt) crawlPose(rig, m, time, eye)
       else
         for (const leg of limbs) {
           const { arm, elbow, thigh, shin, boot, a } = leg
+          // The washer only exposes a torso. A pooled leg must be restored
+          // when the same mesh is next occupied by a walker.
+          thigh.visible = m !== trapped
           const drag = a === favor ? limp : 0
           plantFoot(leg, m, walk, run, drag, hips.position, fall, fold)
           thigh.rotation.set(leg.thighPitch, 0, leg.tilt, 'ZXY')
@@ -1135,7 +1280,8 @@ export function infected(scene, faces, tatters, salvage) {
           boot.quaternion.premultiply(inverse)
           boot.position.set(0, 0.374, 0).applyQuaternion(boot.quaternion)
           boot.position.y -= 0.374
-          if (fall < 0.6) shade(m, leg.soleX, leg.soleZ + 0.04, 0.46 + leg.lift, 0.73 + leg.lift)
+          if (m !== trapped && fall < 0.6)
+            shade(m, leg.soleX, leg.soleZ + 0.04, 0.46 + leg.lift, 0.73 + leg.lift)
           const lead = a === favor
           const reachWeight = 1 - reach
           const loose = lead ? 0.4 + 0.13 * id : 0.17 + 0.04 * id
@@ -1195,7 +1341,10 @@ export function infected(scene, faces, tatters, salvage) {
             )
             elbow.rotation.set(-0.172 - 0.056 * breath - 0.4 * m.reveal, a * 0.18, 0.055 * lag)
           }
-          snatch(arm, elbow, a, m, body, hips, eye, sweep, lead)
+          if (m === trapped) {
+            arm.rotation.set(-2.23 + 0.19 * sin(time * 9 + a), a * 0.18, a * 0.26)
+            elbow.rotation.set(-0.39 + 0.21 * sin(time * 7), 0, -a * 0.13)
+          } else snatch(arm, elbow, a, m, body, hips, eye, sweep, lead)
           elbow.morphTargetInfluences[1] = 0.52 + 0.28 * sin(time * 3.95 + seed + 2 * a) + 0.2 * sweep
           elbow.morphTargetInfluences[0] = T.MathUtils.clamp(
             0.44 +

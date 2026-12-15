@@ -96,6 +96,24 @@ export function bodyCamera(renderer) {
     'vec3 CustomToneMapping( vec3 color ) { return color; }',
     grade + '\nvec3 CustomToneMapping( vec3 color ){return film(color*toneMappingExposure);}',
   )
+  // Approximate the air column with two samples along each eye ray. Clip
+  // it to the visible surface and take both samples relative to the actual
+  // spotlight so a wrist sweep stays independent of the viewer's gaze.
+  T.ShaderChunk.opaque_fragment =
+    `
+  #if defined(PHONG) && NUM_SPOT_LIGHTS > 0
+    float pathLength=length(vViewPosition);
+    vec3 pathRay=-vViewPosition/max(pathLength,.01);
+    float extent=min(8.,pathLength);
+    vec3 nearDust=pathRay*(extent*.34)-spotLights[0].position;
+    vec3 farDust=pathRay*(extent*.79)-spotLights[0].position;
+    vec3 shaftAxis=-spotLights[0].direction;
+    float first=smoothstep(.864,.998,dot(normalize(nearDust),shaftAxis));
+    float last=smoothstep(.864,.998,dot(normalize(farDust),shaftAxis));
+    float column=(first*first*.6+last*last*.4)*smoothstep(.36,7.8,extent);
+    outgoingLight+=vec3(.00022,.000286,.00034)*spotLights[0].color*column;
+  #endif
+  ` + T.ShaderChunk.opaque_fragment
   // A hint of sensor noise in deep shadow and contrast roll-off in each eye.
   // Only light-reactive surfaces get the finish. Leave text and indicators crisp.
   T.ShaderChunk.fog_fragment += `

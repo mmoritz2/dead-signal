@@ -1,3 +1,4 @@
+import { serviceWing } from './service.js'
 import { ruins } from './ruins.js'
 import { westWing } from './west.js'
 import { trainGlass } from './passenger.js'
@@ -59,7 +60,7 @@ function wetStone(paving, water, clock) {
   }
   return light
 }
-export function station(scene, maps, outfit, velvet, film, rain, annex, west, faces, decay) {
+export function station(scene, maps, outfit, velvet, film, rain, annex, west, faces, decay, exchange) {
   const [tile, iron, paving, stone] = maps.map((t) => lit(t))
   const b = new Batch(),
     box = b.box.bind(b),
@@ -483,8 +484,16 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
   sign('←   WEST WING', -3.75, 3.39, 0.43, 2.25, 0.46, 0, '#ffc482')
   const extension = south(scene, maps, outfit, velvet, annex, { halo, sign, dark })
   const wing = cinema(scene, maps, outfit, velvet, film, { point, halo, sign, shaft, dark })
+  const service = serviceWing(scene, maps, west, exchange, rain, {
+    halo,
+    sign,
+    dark,
+    beacon,
+    emergency,
+    keyLight,
+  })
   b.build(scene)
-  const showRuins = ruins(scene, maps, decay, velvet, dark)
+  const showRuins = ruins(scene, maps, decay, velvet, dark, exchange)
   const mist = []
   for (let j = 0; j < 14; j++) {
     const cloud = halo(Math.random() * 12 - 6, 0.32, Math.random() * 27 - 17, 4, 0x789bb2, 0.033)
@@ -547,5 +556,6 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
     emergency.intensity = night ? 0.5 : 5.8 - 5.1 * d
     relay.intensity = (s.power ? 20 : 2.8) * (1 - 0.94 * d)
     beacon.intensity *= 1 - 0.81 * d
+    service(s, camera)
   }
 }

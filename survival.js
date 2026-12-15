@@ -1,7 +1,8 @@
+import { wingNames, wingIndex, separators, fixtures, circuits, thresholds, arrivals } from './service-plan.js'
 import { stepLength } from './stride.js'
 import { attachHunter, traceHunter, fallHunter, tickHunter } from './hunters.js'
 // All gameplay distances are in metres. North is -Z.
-export const bounds = [-17, 20, -18, 21]
+export const bounds = [-29, 20, -18, 21]
 // The south passage connects the platform to the back of the auditorium.
 export const southWalls = [
   [-4.25, 10, 5.5, 0.38, 5],
@@ -52,7 +53,7 @@ export const boxes = { cache: [-2.15, 1.8], vault: [10.6, -14.9] }
 // The train's service door opens into the old west wing. Both entrances
 // are free, and the route never bypasses the north gate.
 export const westWalls = [
-  [-12, -14, 10, 8, 5],
+  [-18, -14, 22, 8, 5],
   [-7.19, -12.75, 0.43, 10.5, 5],
   [-7.19, 6, 0.43, 21, 5],
   [-7.19, 20.25, 0.43, 1.5, 5],
@@ -73,12 +74,14 @@ export const westProps = [
   [-10.22, -9.52, 4.81, 0.96, 2.25],
   ...pews,
   [-16.5, 5, 0.87, 4.64, 1.21],
-  [-16.53, 15.5, 0.94, 10.5, 3.5],
+  [-16.53, 16.81, 0.94, 7.88, 3.5],
   [-9.79, 20.46, 5.2, 1, 3.5],
   [-9.9, 13.47, 2.71, 0.96, 1.46],
   [-13.7, 16.23, 2, 0.9, 1.04],
 ]
 export const walls = [
+  ...separators,
+  ...fixtures,
   ...westWalls,
   ...westProps,
   ...southWalls,
@@ -228,27 +231,29 @@ export const guns = {
 }
 export const prizes = Object.keys(guns).filter((id) => id !== 'arc' && id !== 'siphon')
 export const room = (p) =>
-  p.x < -7.2
-    ? p.z < 0
-      ? 'Postmortem'
-      : p.z < 10
-        ? 'Chapel'
-        : 'Lost Property'
-    : p.z > 10
-      ? p.x < 2
-        ? 'Ticket Hall'
-        : p.x < 11
-          ? 'Boiler Room'
-          : 'Cold Storage'
-      : p.x < 7.2
-        ? p.z < -10
-          ? 'North Relay'
-          : 'Platform 04'
-        : p.z > 0
-          ? 'Grand Cinema'
-          : p.z > -10
-            ? 'Ward 6'
-            : 'Projection'
+  p.x < -17
+    ? wingNames[wingIndex(p)]
+    : p.x < -7.2
+      ? p.z < 0
+        ? 'Postmortem'
+        : p.z < 10
+          ? 'Chapel'
+          : 'Lost Property'
+      : p.z > 10
+        ? p.x < 2
+          ? 'Ticket Hall'
+          : p.x < 11
+            ? 'Boiler Room'
+            : 'Cold Storage'
+        : p.x < 7.2
+          ? p.z < -10
+            ? 'North Relay'
+            : 'Platform 04'
+          : p.z > 0
+            ? 'Grand Cinema'
+            : p.z > -10
+              ? 'Ward 6'
+              : 'Projection'
 function syncDoors(s) {
   s.blocks = [
     ...walls,
@@ -434,7 +439,8 @@ export function create(emit = () => {}, random = Math.random) {
     visitor: null,
     bells: [],
     roomShock: null,
-    shockTimes: [0, 0, 0],
+    circuits: [],
+    shockTimes: [0, 0, 0, 0, 0, 0],
     visitorIn: 1.9,
     visits: 0,
     lastRoom: 'Platform 04',
@@ -470,6 +476,7 @@ function spawn(s, ambush) {
   if (s.ward || s.power) options.push([19, -8], [14, -17])
   if (s.p.x < -7.2)
     options.push([-15, -8.7], [-8.55, -1.45], [-15.2, 1.34], [-8.25, 8.9], [-15.46, 19.77], [-9, 11.25])
+  if (s.p.x < -15.4) options.push(...arrivals)
   if (s.p.z > 10) options.push([-6, 20], [0.3, 11.1], [9.6, 20], [12.3, 11.3], [19, 20])
   let [x, z] = options[i < 3 ? i : (i * 7 + s.round * 3) % options.length]
   for (const [nx, nz] of options) {
@@ -539,6 +546,7 @@ function spawn(s, ambush) {
   ) {
     attachHunter(s, hunter, room(s.p), ceiling)
   }
+  if (!ambush && !hunter.hunt && !heavy && (i === 0 || i % 3 === 2)) hunter.mask = (Math.floor(i / 3) + 1) % 4
   if (!ambush) s.pending--
   s.route = 0
   if (boss) {
@@ -547,6 +555,16 @@ function spawn(s, ambush) {
   } else if (!hunter.hunt) s.emit('groan', { x, z })
 }
 export function objective(s) {
+  if (s.p.x < -17) {
+    if (s.circuits.length === 3) return 'Grid online • Return to west wing'
+    const next = wingNames.find((name, i) => !s.circuits.includes(i))
+    return (
+      'Breakers ' +
+      s.circuits.length +
+      '/3 • ' +
+      (s.circuits.includes(wingIndex(s.p)) ? next : 'Find amber switch')
+    )
+  }
   if (s.p.x < -7.2)
     return s.bells.length < 3
       ? 'Find the lost bells  ' + s.bells.length + '/3'
@@ -575,6 +593,14 @@ export function boxInReach(s, key) {
   return distance <= (s.roll?.key === key ? 5.3 : welcome ? 5.2 : 2.58)
 }
 export function nearby(s) {
+  const index = wingIndex(s.p)
+  if (
+    index >= 0 &&
+    !s.circuits.includes(index) &&
+    dist(s.p, circuits[index]) < 1.85 &&
+    clear(s, s.p, circuits[index], 0.02)
+  )
+    return { key: 'breaker', index, label: 'Restore ' + wingNames[index] + ' circuit', cost: 0, lock: '' }
   for (const [key, [x, z, label, cost]] of Object.entries(stations)) {
     const range = dist(s.p, { x, z })
     if (boxes[key]) {
@@ -619,6 +645,19 @@ export function use(s) {
   if (boxes[a.key] && s.roll) return s.manualMagazines ? undefined : collectPrize(s)
   if (s.scrap < a.cost) return message(s, 'Need ' + (a.cost - s.scrap) + ' more scrap')
   s.scrap -= a.cost
+  if (a.key === 'breaker') {
+    s.circuits.push(a.index)
+    s.score += 250
+    s.emit('contact', circuits[a.index])
+    if (s.circuits.length === 3) {
+      s.scrap += 400
+      s.effects.freeze = Math.max(s.effects.freeze, 12)
+      s.warning = null
+      s.emit('grid', circuits[a.index])
+      message(s, 'Grid online • +400 scrap and 12s time stop', 3.1)
+    } else message(s, wingNames[a.index] + ' online • Breakers ' + s.circuits.length + '/3', 2.1)
+    return
+  }
   if (a.key === 'gate') {
     s.gate = true
     syncDoors(s)
@@ -1292,11 +1331,13 @@ const ambiences = [
   { x: -12, z: -6, hit: 0.68, sound: 'sitUp' },
   { x: -14.53, z: 4.94, hit: 0.78, sound: 'congregation' },
   { x: -16, z: 18, hit: 0.53, sound: 'drawer' },
+  ...thresholds,
 ]
 function tickWest(s, dt) {
-  const index = s.p.x >= -7.2 ? -1 : s.p.z < 0 ? 0 : s.p.z < 10 ? 1 : 2
+  const index = s.p.x < -17 ? 3 + wingIndex(s.p) : s.p.x >= -7.2 ? -1 : s.p.z < 0 ? 0 : s.p.z < 10 ? 1 : 2
   if (
     index >= 0 &&
+    index < 3 &&
     !s.bells.includes(index) &&
     dist(s.p, bells[index]) < 1.09 &&
     clear(s, s.p, bells[index], 0.03)
@@ -1331,7 +1372,9 @@ function tickWest(s, dt) {
   const place = ambiences[index]
   const d = dist(place, s.p)
   const dot = (place.x - s.p.x) * s.view.x + (place.z - s.p.z) * s.view.z
-  if (index !== 1 && (d > 6.15 || dot < d * 0.49)) return
+  if (index >= 3) {
+    if (d > 6.65 || dot < d * 0.52 || !clear(s, s.p, place, -0.15, 1.43)) return
+  } else if (index !== 1 && (d > 6.15 || dot < d * 0.49)) return
   if (index === 1 && (s.p.z < 1.25 || s.p.z > 8.75)) return
   if (s.mobs.some((m) => dist(s.p, m) < 1.85)) return
   s.shockTimes[index] = s.time + 36 + s.random() * 12
@@ -1635,6 +1678,22 @@ export function tick(s, dt) {
     const turn = Math.atan2(Math.sin(heading - m.angle), Math.cos(heading - m.angle))
     m.turn = turn
     m.angle += clamp(turn * (1 - Math.exp(-dt * 11)), -dt * 6, dt * 6)
+    // A masked walker stops short when it sees you. Backing away or breaking
+    // line of sight cancels the rush. The normal attack wind-up still applies.
+    let pursuit = 1
+    if (m.mask != null && s.jumps && !s.roll && !s.roomShock && !s.fright) {
+      if (m.unmasked != null) {
+        if (s.time - m.unmasked < 1.08) pursuit = 1.93
+      } else if (range < 5.1 && range > 1.34 && clear(s, m, s.p, 0.12)) {
+        if (!m.listen) s.emit('listenMask', m)
+        m.listen = (m.listen || 0) + dt
+        pursuit = 0.07
+        if (m.listen >= 0.79) {
+          m.unmasked = s.time
+          s.emit('unmask', m)
+        }
+      } else m.listen = 0
+    } else m.listen = 0
     if (m.boss && range < 10 && clear(s, m, s.p, 0) && (m.call -= dt) <= 0) {
       m.call = m.hp < m.maxHp / 2 ? 4.2 : 6.2
       s.warning = { ...s.p, radius: 2.15, left: 1.85 }
@@ -1654,7 +1713,7 @@ export function tick(s, dt) {
       const closing = (!s.pending && s.mobs.length === 1 && range > 7) || (m.boss && m.hp < m.maxHp / 2)
       const limp = m.heavy ? 0.105 : m.fast ? 0.06 : 0.16 + 0.04 * (m.id % 3)
       const transfer = 1 - limp * Math.sin(m.stride + m.id * 0.8) + 0.065 * Math.cos(2 * m.stride)
-      const step = Math.min(distance, m.speed * dt * (closing ? 1.65 : 1) * transfer)
+      const step = Math.min(distance, m.speed * dt * (closing ? 1.65 : pursuit) * transfer)
       move(s, m, Math.sin(heading) * step, Math.cos(heading) * step, 0.3)
     }
     for (const n of [...s.mobs, s.p])

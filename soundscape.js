@@ -192,6 +192,34 @@ export function createMix(ctx, out) {
       case 'chime':
         clip('bell', 0.31, null, 0.55)
         return clip('murmur', 0.19, p, 1.25)
+      case 'drum':
+        clip('hinge', 0.37, p, 1.53)
+        clip('thud', 0.52, p, 0.68, 0.047)
+        clip('snarl', 0.46, p, 1.38, 0.09)
+        return clip('lock', 0.25, p, 0.94, 0.46)
+      case 'rattleBars':
+        clip('rail', 0.33, p, 1.36)
+        clip('snarl', 0.39, p, 0.8, 0.049)
+        for (const delay of [0, 0.074, 0.23, 0.48]) clip('lock', 0.36 - delay * 0.32, p, 0.87 + delay, delay)
+        return false
+      case 'deadAir':
+        clip('bell', 0.39, p, 2.41)
+        clip('bell', 0.27, p, 2.26, 0.152)
+        clip('snap', 0.3, p, 1.8, 0.43)
+        return clip('murmur', 0.39, p, 0.76, 0.49)
+      case 'contact':
+        clip('lock', 0.37, p, 0.72)
+        return clip('snap', 0.23, p, 1.54, 0.124)
+      case 'grid':
+        clip('rail', 0.32, p, 0.51, 0.15)
+        return clip('bell', 0.27, null, 1.19, 0.32)
+      case 'listenMask':
+        clip('snap', 0.26, p, 1.62)
+        return clip('breath', 0.29, p, 1.27, 0.055)
+      case 'unmask':
+        clip('snap', 0.35, p, 0.77)
+        clip('shriek', 0.31, p, 0.82, 0.086)
+        return clip('crash', 0.26, p, 1.68, 0.56)
       case 'listen':
         hushUntil = now + 2.2
         ambience.gain.setTargetAtTime(0.027, now, 0.12)
