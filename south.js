@@ -10,7 +10,7 @@ export function south(scene, maps, alloy, velvet, annex, { halo, sign, dark }) {
   const [tile, iron, stone, cement] = maps.map((t) => lit(t))
   const [ticket, brick, gauge, ice] = annex.map((t) => lit(t))
   const wood = lit(velvet[2]),
-    paper = lit(velvet[1]),
+    paper = lit(maps[3]),
     carpet = lit(velvet[3])
   const solid = lit(),
     light = neon(),

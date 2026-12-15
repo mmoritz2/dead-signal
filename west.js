@@ -83,7 +83,7 @@ export function westWing(scene, maps, velvet, atlas, faces, { sign, halo, dark }
   for (let i = 0; i < 3; i++) {
     const z = [-5, 5, 15.5][i],
       depth = i === 2 ? 11 : 10,
-      wall = [ceramic, rock, paper][i],
+      wall = [tile, rock, paper][i],
       parent = rooms[i]
     box(i === 2 ? wood : paving, W, -12, -0.1, z, 10, 0.2, depth, 0, 2.15)
     box(rock, 0x746660, -12, 5.11, z, 10, 0.22, depth, 0, 2)
@@ -190,23 +190,38 @@ export function westWing(scene, maps, velvet, atlas, faces, { sign, halo, dark }
     box(iron, W, -16.51, 1.61, z, 0.96, 3.22, 1.95, 0, 1.4)
     for (let k = 0; k < 4; k++) {
       const y = 0.49 + 0.744 * k
-      box(solid, 0x455657, -16, y, z, 0.085, 0.677, 1.83)
-      box(solid, 0x909891, -15.91, y, z, 0.13, 0.072, 0.6)
-      box(solid, 0xe8dcba, -15.945, y + 0.14, z + 0.64, 0.062, 0.13, 0.27)
+      // A few buckled doors no longer sit flush with the frame.
+      const x = -16 + ((k + z / 2) % 3 === 0 ? 0.055 : 0)
+      box(iron, k === 1 ? 0xb4c3bd : 0xe1e3cf, x, y, z, 0.085, 0.677, 1.83, 0, 1.3 + 0.17 * k)
+      box(iron, W, x + 0.103, y, z, 0.076, 0.072, 0.55)
+      for (const side of [-1, 1]) {
+        box(iron, 0xb2a684, x + 0.064, y, z + 0.254 * side, 0.077, 0.115, 0.063)
+        box(iron, 0xada992, x + 0.05, y + 0.205 * side, z - 0.83, 0.031, 0.13, 0.112)
+      }
+      box(sheet, 0xe8dcba, x + 0.046, y + 0.14, z + 0.64, 0.015, 0.13, 0.27)
+      box(solid, 0x434036, x + 0.055, y + 0.145, z + 0.65, 0.005, 0.018, 0.155)
     }
   }
   box(iron, W, -10.22, 1.11, -9.55, 4.8, 2.22, 0.91, 0, 1.16)
-  for (let i = 0; i < 24; i++)
+  for (let i = 0; i < 24; i++) {
+    const x = -12.21 + (i % 6) * 0.775,
+      y = 0.31 + Math.floor(i / 6) * 0.524,
+      z = i === 9 ? -8.93 : -9.06
     box(
-      solid,
-      i % 5 ? 0x293b40 : 0x576461,
-      -12.21 + (i % 6) * 0.775,
-      0.31 + Math.floor(i / 6) * 0.524,
-      -9.06,
+      iron,
+      i % 5 ? 0xa6b8be : 0xe5dabb,
+      x,
+      y,
+      (z - 9.1) * 0.5,
       0.74,
       0.495,
-      0.074,
+      z + 9.17,
+      0,
+      0.8 + (i % 5) * 0.18,
     )
+    box(iron, W, x, y + 0.085, z + 0.071, 0.27, 0.047, 0.093)
+    if (i % 4) box(sheet, 0xcdc6a9, x, y - 0.03, z + 0.04, 0.17, 0.067, 0.012)
+  }
   cyl(iron, W, -12, 4, -6, 0.062, 1.8)
   cyl(iron, W, -12, 3.31, -6, 0.58, 0.24, 0, 0, 24)
   for (let i = 0; i < 10; i++)

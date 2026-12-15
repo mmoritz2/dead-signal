@@ -96,6 +96,14 @@ export function bodyCamera(renderer) {
     'vec3 CustomToneMapping( vec3 color ) { return color; }',
     grade + '\nvec3 CustomToneMapping( vec3 color ){return film(color*toneMappingExposure);}',
   )
+  // A hint of sensor noise in deep shadow and contrast roll-off in each eye.
+  // Only light-reactive surfaces get the finish. Leave text and indicators crisp.
+  T.ShaderChunk.fog_fragment += `
+  #if defined(TONE_MAPPING) && defined(PHONG)
+    float sensor=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
+    float darkRoom=1.-smoothstep(.02,.51,gl_FragColor.g);
+    gl_FragColor.rgb+=vec3(.004,.0065,.008)*darkRoom+sensor*(.008+.018*darkRoom);
+  #endif`
   let last = 0,
     index = 0,
     sway = 0,
@@ -137,7 +145,11 @@ export function bodyCamera(renderer) {
         if (xr)
           renderer.toneMappingExposure = T.MathUtils.damp(
             renderer.toneMappingExposure,
-            s.light === 'off' ? 1.47 : s.blast > 0.12 ? 0.87 : 1.17,
+            s.light === 'off'
+              ? 1.53
+              : s.blast > 0.12
+                ? 0.84
+                : T.MathUtils.lerp(0.95, 1.58, T.MathUtils.smoothstep(s.meterDistance ?? 6, 0.64, 6.7)),
             4,
             dt,
           )

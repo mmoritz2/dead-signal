@@ -2,6 +2,65 @@ import * as T from './assets/three.module.min.js'
 import { Batch, group, mesh, lit, texture, V, gradient } from './geometry.js'
 import { glove } from './gloves.js'
 
+// A brushed, oxidized finish for Ashford's fictional salvage props.
+// Evaluate window and fluorescent reflections per eye using world directions
+// so highlights travel across the bevels as a tracked hand turns.
+function wornAlloy(map, wear, bright = false) {
+  if (!wear) return lit(map)
+  const mat = lit(map, {
+    bumpMap: wear,
+    bumpScale: 0.00042,
+    shininess: bright ? 64 : 39,
+    specular: bright ? 0x969897 : 0x5b6264,
+  })
+  mat.customProgramCacheKey = () => 'ashford-metal'
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.scratches = { value: wear }
+    shader.uniforms.polish = { value: bright ? 0.88 : 0.53 }
+    shader.vertexShader =
+      'varying vec3 propBevel;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+    #include <begin_vertex>
+    propBevel=abs(normal);
+    `,
+      )
+    shader.fragmentShader =
+      'varying vec3 propBevel; uniform sampler2D scratches;uniform float polish;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
+      #include <map_fragment>
+      vec3 wornTex=texture2D(scratches,vMapUv*.82+vec2(.14,.09)).rgb;
+      float edge=smoothstep(.02,.45,1.-max(max(propBevel.x,propBevel.y),propBevel.z));
+      float nick=smoothstep(.046,.23,wornTex.g);
+      float scuff=clamp(.81*nick+edge*(.48+1.52*wornTex.g),0.,1.);
+      diffuseColor.rgb*=.79+1.4*wornTex;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.501,.451),scuff*.65);
+    `,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+      vec3 direction=normalize(vViewPosition);
+      vec3 ref=inverseTransformDirection(reflect(-direction,normal),viewMatrix);
+      float grazing=pow(1.-saturate(dot(direction,normal)),3.);
+      float top=smoothstep(-.2,.88,ref.y);
+      float strip=exp(-abs(ref.z+.265)*15.)*smoothstep(.29,.84,ref.y);
+      float side=exp(-abs(ref.y-.16)*12.)*smoothstep(.39,.87,abs(ref.x));
+      vec3 steelRoom=mix(vec3(.006,.005,.004),vec3(.047,.068,.085),top);
+      steelRoom+=vec3(.23,.311,.32)*strip;
+      steelRoom+=side*(ref.x<0.?vec3(.106,.035,.013):vec3(.07,.106,.118));
+      outgoingLight+=steelRoom*(.24+.88*scuff+.64*grazing)*polish;
+      #include <opaque_fragment>
+    `,
+        )
+  }
+  return mat
+}
+
 // Rounded housings made from a grid with extra vertices only at the edges.
 function casing(w, h, d, r) {
   const geo = new T.BoxGeometry(w, h, d, 3, 3, 3)
@@ -65,7 +124,7 @@ export function magazine(parent, alloy) {
     const model = new T.Group(),
       b = new Batch(),
       panel = bevel(b)
-    const steel = lit(alloy[1], { shininess: 34, specular: 0x42484b }),
+    const steel = wornAlloy(alloy[1], alloy.wear, true),
       rubber = lit(alloy[2])
     panel(steel, 0x53595d, 0, 0, 0, 0.039, 0.15, 0.062, 0.005)
     panel(steel, 0x909596, 0, 0.068, 0, 0.041, 0.017, 0.063, 0.003)
@@ -115,10 +174,10 @@ function build(alloy, id) {
     upper = group(base),
     b = new Batch(),
     panel = bevel(b)
-  const blue = lit(alloy[0], { shininess: 41, specular: 0x555e66 })
-  const steel = lit(alloy[1], { shininess: 47, specular: 0x56575b })
-  const rubber = lit(alloy[2], { shininess: 9, specular: 0x141619 })
-  const leather = lit(alloy[3], { shininess: 19, specular: 0x272024 })
+  const blue = wornAlloy(alloy[0], alloy.wear)
+  const steel = wornAlloy(alloy[1], alloy.wear, true)
+  const rubber = lit(alloy[2], { shininess: 14, specular: 0x292325, bumpMap: alloy[2], bumpScale: 0.0015 })
+  const leather = lit(alloy[3], { shininess: 21, specular: 0x36312a, bumpMap: alloy[3], bumpScale: 0.0011 })
   const tube = (m, c, x, y, z, r, d, n = 20) => b.cyl(m, c, x, y, z, r, d, H, 0, n)
   const pin = (x, y, z, r) => {
     b.cyl(steel, worn, x, y, z, r, 0.004, 0, H, 12)

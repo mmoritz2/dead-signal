@@ -159,8 +159,8 @@ export function skull(id, coarse) {
     long = id === 1
   const half = (right - left) * 0.5,
     mid = left + half
-  const n = coarse ? 22 : 54,
-    rows = coarse ? 18 : 46
+  const n = coarse ? 25 : 66,
+    rows = coarse ? 20 : 54
   // Height, lateral & sagittal radii, depth offset, texture scan line.
   const profile = [
     [-0.134, 0.001, 0.001, 0.068, chin],
@@ -203,8 +203,14 @@ export function skull(id, coarse) {
         const tip = bell(x / 0.016, (h + 0.01) / 0.013)
         const nostril = bell((ax - 0.017) / 0.01, (h + 0.014) / 0.009)
         const muzzle = bell(x / 0.046, (h + 0.065) / 0.044)
-        const cavity = (1 - smooth(ax, 0.022, 0.038)) * bell(0, (h + 0.062) / 0.009)
+        const cavity = (1 - smooth(ax, 0.022, 0.038)) * bell(0, (h + 0.062 + ax * ax * 3) / 0.013)
+        const lid = bell((ax - 0.043) / 0.022, (h - 0.028) / 0.009)
+        const lipFold = bell((ax - 0.016) / 0.021, (h + 0.047) / 0.006)
+        const crease = bell((ax - 0.031 + (0.021 + h) * 0.28) / 0.005, (h + 0.034) / 0.027)
         const relief =
+          0.004 * lid +
+          0.0046 * lipFold -
+          0.004 * crease +
           0.013 * brow -
           0.009 * socket +
           0.01 * cheek -
@@ -221,7 +227,7 @@ export function skull(id, coarse) {
         const v = back ? (hairy ? top + 42 + abs(h) * 380 : top + 14 + (1 - h / 0.16) * 47) : line
         const tint = (0.44 + 0.56 * smooth(cos(a), -0.32, 0.62)) * (0.68 + 0.32 * smooth(h, -0.134, -0.08))
         const weight = (1 - smooth(h, -0.072, -0.055)) * smooth(cos(a), 0.14, 0.96)
-        const shade = tint * (1 - 0.985 * cavity)
+        const shade = tint * (1 - 0.993 * Math.min(1, cavity * 1.38))
         const asym = (id - 1.5) * 0.0023 * bell((x + 0.036) / 0.026, (h + 0.058) / 0.025)
         return [
           x,
@@ -230,12 +236,13 @@ export function skull(id, coarse) {
           u / 1254,
           1 - v / 1254,
           [shade, shade, shade],
-          weight * (long || id === 3 ? 0.025 : 0.033),
+          weight * (long || id === 3 ? 0.021 : 0.028),
         ]
       },
       j > 0,
     )
   }
+  const expressionCount = g.points.length / 3
   for (const a of [-1, 1]) {
     // Two irregular rows of small teeth inside the recessed lip line.
     // The lower row shares the jaw weights, without stretching the enamel.
@@ -255,7 +262,7 @@ export function skull(id, coarse) {
               (mid + offset * 11) / 1254,
               1 - (top + (hairy ? 145 : 91)) / 1254,
               [0.73, 0.66, 0.54],
-              a > 0 ? 0 : long || id === 3 ? 0.025 : 0.033,
+              a > 0 ? 0 : long || id === 3 ? 0.021 : 0.028,
             ],
             k > 0,
           )
@@ -334,7 +341,28 @@ export function skull(id, coarse) {
       }
     }
   }
-  return g.build(true)
+  // A snarl is independent of the lower jaw. Raise the lip and cheek on
+  // one side, compress the inner brow and tighten the bridge of the nose.
+  const geo = g.build(true),
+    v = geo.attributes.position
+  const expression = new T.BufferAttribute(new Float32Array(v.count * 3), 3)
+  for (let i = 0; i < expressionCount; i++) {
+    const x = v.getX(i),
+      y = v.getY(i),
+      a = abs(x),
+      face = smooth(v.getZ(i), 0.046, 0.08)
+    const upper = bell((a - 0.022) / 0.034, (y + 0.045) / 0.014)
+    const scowl = bell((a - 0.026) / 0.024, (y - 0.054) / 0.017)
+    const cheek = bell((a - 0.056) / 0.022, (y + 0.011) / 0.028)
+    expression.setXYZ(
+      i,
+      -x * scowl * 0.19 * face,
+      (0.009 * upper * (0.76 + 0.24 * sin(52 * x + id)) - 0.008 * scowl + 0.006 * cheek) * face,
+      (0.004 * cheek + 0.003 * upper + 0.002 * scowl) * face,
+    )
+  }
+  geo.morphAttributes.position.push(expression)
+  return geo
 }
 
 // Cross sections are [height, width radius, depth radius, forward offset,
@@ -361,7 +389,8 @@ function clothes(blouse) {
         n,
         (u, a, i) => {
           const rip = (i % n) * 37.58
-          const crumple = sin(a * 4 + v * 7) * sin(a * 3 - v * 16)
+          const crumple =
+            sin(a * 4 + v * 7) * sin(a * 3 - v * 16) + 0.62 * cos(11 * a + 8 * v) * sin(31 * v + sin(a * 5))
           const width = 1 + fold * crumple
           const y = h + (j === 0 ? fray * (sin(rip) * 0.6 - 0.4) : fold * 0.06 * cos(3 * a + j))
           const shade = (0.9 + 0.1 * cos(a) + fold * 2 * crumple) * (j === 0 ? 0.64 : 1)
@@ -399,8 +428,8 @@ function clothes(blouse) {
       [0.58, 0.091, 0.078],
       [0.586, 0.035, 0.041],
     ],
-    32,
-    { front: true, fold: 0.049, fray: 0.09 },
+    40,
+    { front: true, fold: 0.071, fray: 0.09 },
   )
   part(
     skin,
@@ -437,6 +466,57 @@ function clothes(blouse) {
         ],
         5,
         { sleeve: true },
+      )
+    }
+  }
+  // Separate raised lapels, a placket and a frayed pocket on the work coat.
+  if (!blouse) {
+    for (const a of [-1, 1]) {
+      part(
+        shirt,
+        [
+          [0.293, 0.005, 0.006, 0.142, 0.06 * a],
+          [0.419, 0.034, 0.014, 0.135, 0.072 * a],
+          [0.525, 0.055, 0.018, 0.097, 0.116 * a],
+          [0.575, 0.016, 0.009, 0.079, 0.084 * a],
+        ],
+        8,
+        { sleeve: true, fold: 0.043 },
+      )
+    }
+    part(
+      shirt,
+      [
+        [0.198, 0.048, 0.007, 0.093, -0.11],
+        [0.23, 0.059, 0.012, 0.107, -0.11],
+        [0.33, 0.056, 0.011, 0.118, -0.117],
+        [0.35, 0.059, 0.008, 0.121, -0.114],
+      ],
+      10,
+      { sleeve: true, fray: 0.009 },
+    )
+    part(
+      shirt,
+      [
+        [0.293, 0.045, 0.009, 0.131, -0.114],
+        [0.316, 0.061, 0.013, 0.133, -0.114],
+        [0.353, 0.06, 0.014, 0.126, -0.114],
+      ],
+      10,
+      { sleeve: true, tint: [0.73, 0.74, 0.74] },
+    )
+    for (let i = 0; i < 5; i++) {
+      const y = 0.024 + 0.094 * i,
+        z = 0.129 + 0.016 * sin(i * 0.57)
+      part(
+        shirt,
+        [
+          [y - 0.009, 0.003, 0.004, z, -0.043],
+          [y, 0.009, 0.008, z, -0.043],
+          [y + 0.009, 0.003, 0.004, z, -0.043],
+        ],
+        8,
+        { sleeve: true, tint: [1.94, 1.44, 0.74] },
       )
     }
   }
@@ -520,13 +600,13 @@ function clothes(blouse) {
       16,
       { fold: 0.083, fray: 0.079, sleeve: true },
     )
-    const tint = [0.94, 0.86, 0.79]
+    const tint = [1.03, 0.97, 0.91]
     part(
       skin,
       [
-        [-0.371, 0.042, 0.016, 0.019],
-        [-0.343, 0.049, 0.021, 0.011],
-        [-0.31, 0.043, 0.026, 0.008],
+        [-0.368, 0.041, 0.017, 0.016],
+        [-0.343, 0.047, 0.022, 0.011],
+        [-0.31, 0.041, 0.023, 0.008],
         [-0.268, 0.031, 0.027],
         [-0.223, 0.038, 0.032],
         [-0.148, 0.047, 0.046, -0.006],
@@ -537,31 +617,38 @@ function clothes(blouse) {
       { tint },
     )
     for (let i = 0; i < 4; i++) {
-      const x = (i - 1.5) * 0.024 * a,
-        l = [0.093, 0.108, 0.099, 0.081][i],
-        z = 0.02 - 0.004 * i
+      const x = (i - 1.5) * 0.0215 * a
+      const len = [0.078, 0.092, 0.086, 0.071][i]
+      const z = 0.017 - 0.002 * i
+      const tip = -0.351 - len,
+        spread = 1.36 + 0.16 * sin(i * 2)
       part(
         skin,
         [
-          [-0.36 - l, 0.003, 0.004, z - 0.025, x * 1.91],
-          [-0.363 - l, 0.008, 0.007, z - 0.016, x * 1.92],
-          [-0.35 - l, 0.009, 0.009, z + 0.003, x * 1.93],
-          [-0.364 - l * 0.51, 0.011, 0.011, z + 0.02 + i * 0.006, x * 1.64],
-          [-0.369, 0.012, 0.012, z, x * 1.08],
-          [-0.331, 0.012, 0.012, 0.01, x * 0.88],
+          [tip - 0.006, 0.002, 0.002, z - 0.031, x * spread],
+          [tip - 0.003, 0.007, 0.007, z - 0.026, x * spread],
+          [tip + 0.006, 0.0081, 0.008, z - 0.017, x * spread],
+          [tip + 0.016, 0.0085, 0.0085, z - 0.009, x * spread],
+          [tip + 0.023, 0.009, 0.0095, z - 0.004, x * spread],
+          [tip + 0.034, 0.008, 0.009, z + 0.003, x * spread],
+          [tip + 0.047, 0.0102, 0.0107, z + 0.011, x * 1.18],
+          [-0.366, 0.0094, 0.011, z + 0.006, x * 1.08],
+          [-0.352, 0.011, 0.012, z, x],
+          [-0.334, 0.01, 0.01, 0.009, x * 0.94],
         ],
-        7,
+        8,
         { tint },
       )
       part(
         skin,
         [
-          [-0.367 - l, 0.001, 0.002, z - 0.038, x * 1.91],
-          [-0.367 - l, 0.006, 0.007, z - 0.019, x * 1.92],
-          [-0.35 - l, 0.006, 0.004, z + 0.009, x * 1.93],
+          [tip - 0.005, 0.002, 0.001, z - 0.036, x * spread],
+          [tip - 0.003, 0.005, 0.0018, z - 0.033, x * spread],
+          [tip + 0.004, 0.0056, 0.0018, z - 0.028, x * spread],
+          [tip + 0.009, 0.003, 0.001, z - 0.023, x * spread],
         ],
         6,
-        { tint: [0.18, 0.09, 0.055] },
+        { tint: [0.57, 0.46, 0.34] },
       )
     }
     part(
@@ -582,9 +669,9 @@ function clothes(blouse) {
       pos = arm.attributes.position
     const curl = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
     for (let v = 0; v < pos.count; v++) {
-      const d = max(0, -pos.getY(v) - 0.357)
-      const bent = smooth(d, 0, 0.112)
-      curl.setXYZ(v, -pos.getX(v) * 0.34 * bent, 0.057 * bent, -0.068 * bent)
+      const d = max(0, -pos.getY(v) - 0.352)
+      const bent = smooth(d, 0, 0.097)
+      curl.setXYZ(v, -pos.getX(v) * 0.34 * bent, 0.043 * bent, -0.051 * bent)
     }
     arm.morphTargetsRelative = true
     arm.morphAttributes.position = [curl]
@@ -593,8 +680,29 @@ function clothes(blouse) {
 }
 
 // Fresnel edge picks up the overhead blue light in both eyes.
-function edgeLight(material) {
-  material.onBeforeCompile = addRim
+function edgeLight(material, salvage, id) {
+  material.customProgramCacheKey = () => 'infected-clothing'
+  material.onBeforeCompile = (shader) => {
+    addRim(shader)
+    shader.uniforms.salvage = { value: salvage }
+    shader.uniforms.wornCoat = { value: id === 0 ? 0.61 : id === 2 ? 0.16 : id === 1 ? 0.053 : 0.24 }
+    shader.fragmentShader =
+      'uniform sampler2D salvage;uniform float wornCoat;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+      #include <map_fragment>
+      vec2 local=fract(vMapUv*2.);
+      float skinMask=(1.-step(.5,vMapUv.y))*step(.5,vMapUv.x);
+      float fabricMask=step(.5,vMapUv.y);
+      vec2 quadrant=vec2(1.-skinMask,fabricMask);
+      vec3 details=texture2D(salvage,(quadrant+local)*.5).rgb;
+      float blend=mix(.69,wornCoat,fabricMask);
+      diffuseColor.rgb=mix(diffuseColor.rgb,details*diffuse*vColor.rgb,blend);
+      diffuseColor.rgb*=mix(.89,1.13,smoothstep(.0,.25,details.r));
+    `,
+      )
+  }
 }
 function addRim(shader) {
   shader.fragmentShader = shader.fragmentShader.replace(
@@ -625,18 +733,20 @@ function eyeLight(material, id) {
        vec2 pixel = vec2(vMapUv.x,1.-vMapUv.y)*1254.;
        vec2 dist = vec2(min(abs(pixel.x-eyes.x),abs(pixel.x-eyes.y)),(pixel.y-eyes.z)*1.32);
        float d2 = dot(dist,dist);
-       float rimIris=exp(-.012*pow(abs(sqrt(d2)-11.),2.));
-       vec2 pearl=dist-vec2(6.,-6.);
-       totalEmissiveRadiance += irisTint*glare*(vec3(.115,.165,.165)*rimIris+
-           vec3(.91,.96,.83)*exp(-.092*dot(pearl,pearl))+
-           vec3(.08,.107,.074)*exp(-.0017*d2));
+       float rimIris=exp(-.037*pow(abs(sqrt(d2)-11.),2.));
+       vec2 pearl=dist-vec2(5.,-6.)-normalize(vViewPosition).xy*4.;
+       float eyeLens=1.-smoothstep(8.,25.,length(dist));
+       diffuseColor.rgb*=1.-.74*exp(-.084*d2);
+       totalEmissiveRadiance += irisTint*glare*(vec3(.07,.098,.087)*rimIris+
+           vec3(.83,.93,.91)*exp(-.147*dot(pearl,pearl))+
+           vec3(.042,.053,.047)*eyeLens*(1.-exp(-.025*d2)));
       `,
       )
   }
   return power
 }
 
-export function infected(scene, faces, tatters) {
+export function infected(scene, faces, tatters, salvage) {
   for (const map of [faces, tatters]) {
     map.colorSpace = T.SRGBColorSpace
     map.anisotropy = 4
@@ -699,10 +809,10 @@ export function infected(scene, faces, tatters) {
       hips = group(root),
       body = group(hips)
     const costume = costumes[id % 2]
-    const fabric = lit(tatters, { specular: 0x101212, shininess: 13 })
-    const skin = lit(faces, { bumpMap: faces, bumpScale: 0.005, specular: 0x33302b, shininess: 40 })
+    const fabric = lit(tatters, { bumpMap: tatters, bumpScale: 0.0024, specular: 0x22201c, shininess: 24 })
+    const skin = lit(faces, { bumpMap: faces, bumpScale: 0.0023, specular: 0x433931, shininess: 54 })
     const eyes = eyeLight(skin, id)
-    edgeLight(fabric)
+    edgeLight(fabric, salvage, id)
     const head = mesh(body, heads[id][0], skin, 0, 0.699, 0.119)
     const chest = mesh(body, costume.chest, fabric)
     const limbs = []
@@ -833,12 +943,12 @@ export function infected(scene, faces, tatters) {
       )
       head.position.set(
         -0.009 * turn,
-        0.699 + 0.004 * breath - 0.021 * stumble,
+        0.683 + 0.004 * breath - 0.021 * stumble,
         0.119 + 0.018 * wind + 0.032 * strike,
       )
       head.morphTargetInfluences[0] = min(
         1,
-        0.2 + 0.16 * breath + 0.3 * twitch + 0.67 * wind + 0.9 * strike + 0.5 * fall,
+        0.099 + 0.093 * breath + 0.18 * twitch + 0.67 * wind + 0.9 * strike + 0.5 * fall,
       )
       if (nightmare) {
         head.rotation.z += 0.26 * sin(7 * m.age) + 0.05 * sin(m.age * 72)
@@ -861,7 +971,14 @@ export function infected(scene, faces, tatters) {
       if (!m.hunt || m.hunt.phase === 'recover') shade(m, 0, -0.18, 1.35, 2.44)
       const breadth = m.heavy ? 1.24 : id === 1 ? 0.85 : id === 3 ? 0.93 : 1
       body.scale.x = breadth
-      head.scale.x = (m.heavy ? 1.07 : 1) / breadth
+      head.scale.x = (m.heavy ? 1.025 : 0.882) / breadth
+      head.scale.y *= 0.921
+      head.scale.z = 0.925
+      head.morphTargetInfluences[1] = min(
+        1,
+        0.13 + 0.21 * twitch + 0.22 * (1 - reach) + 0.64 * wind + 0.68 * strike + (m.hunt?.coil ?? 0) * 0.62,
+      )
+
       if (m.hunt) crawlPose(rig, m, time, eye)
       else
         for (const { arm, elbow, thigh, shin, boot, a } of limbs) {
@@ -928,7 +1045,7 @@ export function infected(scene, faces, tatters) {
           )
         }
       fabric.color.setHex(
-        m.boss ? 0xb8553f : m.heavy ? 0xeaaa77 : m.fast ? 0xe18771 : id === 3 ? 0xaea099 : 0xffffff,
+        m.boss ? 0xb8553f : m.heavy ? 0xdaa776 : m.fast ? 0xc99a84 : id === 3 ? 0xb9ada2 : 0xffffff,
       )
       const ceiling = m.breed === 'Skitter'
       skin.color.setHex(ceiling ? 0xc8eadc : m.breed ? 0xf1c3ab : 0xffffff)

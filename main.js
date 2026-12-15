@@ -97,8 +97,8 @@ function billboard(w, h, width, height) {
   }
 }
 async function init() {
-  const [mats, outfit, velvet, film, faces, tatters, rain, annex, west] = await Promise.all([
-    atlas('surfaces'),
+  const [decay, outfit, velvet, film, faces, tatters, rain, annex, west, salvage] = await Promise.all([
+    atlas('derelict'),
     atlas('alloy'),
     atlas('velvet'),
     new T.TextureLoader().loadAsync('./assets/reel.webp'),
@@ -107,6 +107,7 @@ async function init() {
     atlas('rain'),
     atlas('annex'),
     atlas('west'),
+    new T.TextureLoader().loadAsync('./assets/salvage.webp'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -115,14 +116,26 @@ async function init() {
   renderer.xr.setReferenceSpaceType('local-floor')
   resize()
   film.colorSpace = T.SRGBColorSpace
-  stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces)
+  const mats = [decay[1], decay[3], decay[2], decay[0]]
+  for (const t of decay) t.wrapS = t.wrapT = T.MirroredRepeatWrapping
+  salvage.colorSpace = T.SRGBColorSpace
+  salvage.anisotropy = 4
+  const quarter = salvage.image.width / 2 - 6
+  outfit.wear = texture(quarter, quarter, (c) =>
+    c.drawImage(salvage.image, 3, 3, quarter, quarter, 0, 0, quarter, quarter),
+  )
+  outfit.wear.wrapS = outfit.wear.wrapT = T.MirroredRepeatWrapping
+  outfit.wear.anisotropy = 8
+  stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces, decay)
   // The architecture is already batched by material. Only opaque scenery
   // casts a flashlight shadow. Keep controller props clear of the beam.
   scene.traverse((obj) => {
-    if (obj.isMesh && obj.material.isMeshPhongMaterial && !obj.material.transparent)
-      obj.castShadow = obj.receiveShadow = true
+    if (obj.isMesh && obj.material.isMeshPhongMaterial && !obj.material.transparent) {
+      obj.castShadow = !obj.userData.smallDebris
+      obj.receiveShadow = true
+    }
   })
-  crowd = infected(scene, faces, tatters)
+  crowd = infected(scene, faces, tatters, salvage)
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
@@ -621,6 +634,11 @@ function draw() {
   device.update(s, recoil, charge)
   held.draw(s, hands, trigger)
   torch(s, hands, held, eye, forward, cam)
+  if (session) {
+    const b = s.beam
+    const facing = forward.dot(b.direction)
+    s.meterDistance = facing < 0.55 ? 8 : G.trace(s, b.source, b.direction).length
+  }
   flash.position.copy(obj.localToWorld(device.tip()))
   flash.intensity = recoil * 6
   if (s.visitor && !recoil) {
@@ -644,7 +662,7 @@ function draw() {
     flash.position.copy(eye).addScaledVector(forward, 0.08)
     flash.position.y += 0.17
     flash.color.setHex(s.light === 'off' ? 0x8dbacb : 0xb9d6e3)
-    flash.intensity = s.light === 'off' ? 0.061 : 0.37
+    flash.intensity = s.light === 'off' ? 0.059 : session ? 0.56 : 0.35
   } else flash.color.setHex(0xffb66a)
   if (particles) {
     particles.visible = s.blast > 0
@@ -902,6 +920,7 @@ window.render_game_to_text = () =>
           dark: s.dark,
           bodycam: session ? 'xr' : prefs.bodycam,
           flashlight: s.light,
+          exposure: renderer?.toneMappingExposure,
           beam: s.beam,
           fright: s.fright,
           roomShock: s.roomShock,

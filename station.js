@@ -1,3 +1,4 @@
+import { ruins } from './ruins.js'
 import { westWing } from './west.js'
 import { trainGlass } from './passenger.js'
 import { cinema } from './cinema.js'
@@ -58,7 +59,7 @@ function wetStone(paving, water, clock) {
   }
   return light
 }
-export function station(scene, maps, outfit, velvet, film, rain, annex, west, faces) {
+export function station(scene, maps, outfit, velvet, film, rain, annex, west, faces, decay) {
   const [tile, iron, paving, stone] = maps.map((t) => lit(t))
   const b = new Batch(),
     box = b.box.bind(b),
@@ -109,6 +110,20 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
         c.fillStyle = 'rgba(0,0,0,.2)'
         c.fillRect(0, i, W, 1)
       }
+      for (let j = 0; j < 3700; j++) {
+        const x = Math.random() * W,
+          y = Math.random() * H
+        c.fillStyle = j % 3 ? '#07060173' : '#c2944a35'
+        c.fillRect(x, y, 0.5 + Math.random() * 3, 0.5 + Math.random() * 1.7)
+        if (j % 60 === 0) c.fillRect(x, 0, 0.5 + Math.random() * 4, Math.random() ** 3 * H)
+      }
+      for (const x of [15, W - 15])
+        for (const y of [15, H - 15]) {
+          c.fillStyle = '#433326'
+          c.beginPath()
+          c.arc(x, y, 7, 0, 6.29)
+          c.fill()
+        }
     })
     map.anisotropy = 4
     box(solid, black, x, y, z, w + 0.1, h + 0.1, 0.1, angle)
@@ -125,9 +140,9 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
   moon.position.set(-3, 7, -4)
   scene.add(moon)
   const relay = point(0, 3, -13, 0x78ffe6, 14, 10)
-  const keyLight = point(1, 4, -4, 0x70e7ff, 55, 12)
-  const beacon = point(-4.1, 2, 0, 0xff260c, 35, 8)
-  const emergency = point(4.6, 2.45, 5.6, 0xff3917, 38, 8)
+  const keyLight = point(1, 4, -4, 0xb2dbed, 55, 12)
+  const beacon = point(-4.1, 2, 0, 0xff5724, 35, 8)
+  const emergency = point(4.6, 2.45, 5.6, 0xeb7841, 38, 8)
   const pi = Math.PI,
     H = pi / 2
   const clock = { value: 0 }
@@ -281,7 +296,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
       )
   }
   for (const [x, z] of pillars) {
-    box(tile, white, x, 2.8, z, 0.73, 5.6, 0.73, 0, 1.65)
+    box(tile, white, x, 2.8, z, 0.73, 5.6, 0.73, 0, 2.34)
     for (const [y, w, h] of [
       [0.45, 0.88, 0.9],
       [1, 0.86, 0.1],
@@ -349,7 +364,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
     box(solid, steel, -6.72, 2.3, j, 0.04, 1.23, 0.055)
   }
   for (const j of [-8, -4, 0, 8]) {
-    box(iron, white, 7, 1.5, j, 0.15, 3, 2.6, 0, 2)
+    box(iron, 0xb8bfc2, 7, 1.5, j, 0.15, 3, 2.6, 0, 2)
     for (let y = 0; y < 3; y += 0.15) box(solid, black, 6.9, y, j, 0.075, 0.032, 2.6)
     box(glow, red, 6.88, 3.3, j, 0.1, 0.08, 1.6)
     halo(6.7, 3.25, j, 2, red)
@@ -361,7 +376,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
     for (const a of [-1, 1]) box(iron, steel, x + a * w * 0.465, h / 2, z, 0.064, h + 0.03, d + 0.05, 0, 0.4)
   }
   for (const a of [-1, 1]) {
-    box(tile, white, a * 4.5, 3, -10, 5, 6, 0.64, 0, 2.8)
+    box(stone, white, a * 4.5, 3, -10, 5, 6, 0.64, 0, 5.4)
     box(iron, white, a * 4.5, 1, -10, 5, 2, 0.69, 0, 1.7)
     box(iron, white, a * 2.05, 2, -10, 0.25, 4, 0.8, 0, 1.2)
     sign(a < 0 ? '01   ASHFORD' : '02   ASHFORD', a * 4.52, 3.35, -9.57, 3, 0.65, 0, '#e5fff9')
@@ -469,6 +484,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
   const extension = south(scene, maps, outfit, velvet, annex, { halo, sign, dark })
   const wing = cinema(scene, maps, outfit, velvet, film, { point, halo, sign, shaft, dark })
   b.build(scene)
+  const showRuins = ruins(scene, maps, decay, velvet, dark)
   const mist = []
   for (let j = 0; j < 14; j++) {
     const cloud = halo(Math.random() * 12 - 6, 0.32, Math.random() * 27 - 17, 4, 0x789bb2, 0.033)
@@ -509,6 +525,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
     wing(s, camera, hand)
     extension(s, camera)
     hospital(s, camera)
+    showRuins(camera)
     const night = s.dark > 0
     const d = s.dread
     windowHit(s)
@@ -523,9 +540,9 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
     glow.color.setHex(night ? 0x52201b : 0xffffff).multiplyScalar(0.54 - 0.52 * d)
     glass.color.setHex(night ? 0x24404b : 0xffffff).multiplyScalar(0.34 - 0.33 * d)
     shaft.color.setHex(night ? 0x331e18 : 0xffffff).multiplyScalar(0.24 - 0.23 * d)
-    hemi.intensity = night ? 0.016 : 0.063 - 0.046 * d
+    hemi.intensity = night ? 0.016 : 0.091 - 0.066 * d
     moon.intensity = night ? 0.014 : 0.062 - 0.046 * d
-    keyLight.intensity = night ? 0.23 : 5.2 - 5 * d
+    keyLight.intensity = night ? 0.23 : 8.35 - 8.1 * d
     beacon.intensity = night ? 1.25 : 7.9 + 1.4 * Math.sin(4 * s.time)
     emergency.intensity = night ? 0.5 : 5.8 - 5.1 * d
     relay.intensity = (s.power ? 20 : 2.8) * (1 - 0.94 * d)

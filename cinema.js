@@ -37,7 +37,7 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
     for (const a of [-1, 1]) box(iron, W, x + (a * w) / 2, 1.56, z, 0.2, 3.12, 0.58, 0, 1)
   }
   for (const [z, d, wall, floor] of [
-    [5, 10, paper, carpet],
+    [5, 10, concrete, carpet],
     [-5, 10, tile, stone],
     [-14, 8, concrete, wood],
   ]) {
