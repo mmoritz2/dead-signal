@@ -1,5 +1,5 @@
 import { wingNames, wingIndex, separators, fixtures, circuits, thresholds, arrivals } from './service-plan.js'
-import { stepLength } from './stride.js'
+import { stepLength, transferWeight } from './stride.js'
 import { attachHunter, traceHunter, fallHunter, tickHunter } from './hunters.js'
 // All gameplay distances are in metres. North is -Z.
 export const bounds = [-29, 20, -18, 21]
@@ -1474,6 +1474,78 @@ function witness(s, m, dt) {
   }
 }
 
+// The Inversion and the Vigil keep the original approach lane even when the
+// viewer moves. Test the lane again before any rush, including the sides.
+function specialFright(s, m) {
+  const t = m.age,
+    inverted = m.kind === 6
+  const ease = (a, b) => {
+    const u = clamp((t - a) / (b - a), 0, 1)
+    return u * u * (3 - 2 * u)
+  }
+  const distance = dist(m, s.p)
+  const finish = () => {
+    s.fright = null
+    s.frightIn = 4.1 + s.random() * 3.3
+  }
+  if (
+    distance < (inverted ? 1.08 : 1.15) ||
+    distance > 5.8 ||
+    !clear(s, s.p, m, 0.17) ||
+    s.mobs.some((n) => dist(s.p, n) < 1.58)
+  )
+    return finish()
+  const onset = inverted ? 0.47 : 0.96
+  const p = ease(onset, onset + (inverted ? 0.43 : 0.48))
+  if (m.phase === 'still' && t >= (inverted ? 0.18 : 0.41)) {
+    m.phase = 'turn'
+    s.emit(inverted ? 'strain' : 'vigilTurn', m)
+  }
+  if (m.phase === 'turn' && t >= onset) {
+    m.phase = 'rush'
+    if (!inverted) {
+      m.unmasked = s.time
+      s.emit('shatterMask', m)
+    }
+  }
+  if (!m.burst && t > onset + 0.19) {
+    m.burst = true
+    s.emit('jolt', m)
+  }
+  const travel = (inverted ? 1.87 : 1.81) * p
+  m.x = m.fromX - m.fx * travel
+  m.z = m.fromZ - m.fz * travel
+  if (dist(m, s.p) < (inverted ? 1.08 : 1.15) || !clear(s, s.p, m, 0.17)) return finish()
+  const retreat = ease(onset + 0.69, onset + 1.03)
+  m.attack = clamp(1.65 - (t - onset + 0.058), 0, 1.65)
+  m.reveal = ease(inverted ? 0.14 : 0.39, inverted ? 0.43 : 0.66)
+  if (inverted) {
+    const fall = ease(0.015, 0.284)
+    const bounce = Math.sin(Math.max(0, t - 0.274) * 14) * Math.exp(-5 * Math.max(0, t - 0.274))
+    m.lift = 3.02 + 1.88 * (1 - fall) - 0.143 * bounce + 0.17 * (1 - p) + 2.37 * retreat
+    m.y = m.lift - 1.47
+    m.pull = p
+    if (retreat > 0 && m.phase !== 'recoiling') {
+      m.phase = 'recoiling'
+      s.emit('reel', m)
+    }
+  } else {
+    m.stride = (travel * 2 * Math.PI) / stepLength(m)
+    m.moving = Math.sin(Math.PI * p)
+    m.pace = 3.3 * m.moving
+    m.fade = retreat
+    for (const f of m.chorus) {
+      const range = dist(f, s.p)
+      f.hidden = range < 1.28 || !clear(s, s.p, f, 0.21)
+      f.age = t
+      f.reveal = f.side === m.side ? ease(0.23, 0.48) : ease(0.53, 0.78)
+      f.fade = ease(1.11, 1.56)
+      f.angle = Math.atan2(s.p.x - f.x, s.p.z - f.z) + f.side * 0.57 * (1 - f.reveal)
+    }
+  }
+  if (retreat >= 1) finish()
+}
+
 // A world-space apparition never enters the target list or takes control of
 // the camera. Pick a clear lane at the start of the wind-up and commit to it.
 function tickFright(s, dt) {
@@ -1498,7 +1570,16 @@ function tickFright(s, dt) {
     const forward = Math.atan2(s.view.x, -s.view.z)
     const side = s.random() < 0.5 ? 1 : -1
     const witnessDue = s.frightCount % 4 === 0 && s.time > 1 && (s.frightCount > 0 || s.frightKind < 0)
-    const kind = witnessDue ? 5 : (s.frightKind + 1 + Math.floor(s.random() * 4)) % 5
+    const sequence = s.frightCount % 8
+    const kind = s.narrowLane
+      ? 6
+      : sequence === 1 || sequence === 6
+        ? 6
+        : sequence === 2 || sequence === 5
+          ? 7
+          : witnessDue
+            ? 5
+            : (s.frightKind + 1 + Math.floor(s.random() * 4)) % 5
     for (const angle of [side * 0.35, -side * 0.35, 0, side * 0.74, -side * 0.74]) {
       const theta = forward + angle,
         fx = Math.sin(theta),
@@ -1506,6 +1587,34 @@ function tickFright(s, dt) {
       const x = s.p.x + 3.12 * fx,
         z = s.p.z + 3.12 * fz
       if (x < bounds[0] + 0.4 || x > 19.6 || z < -17.6 || z > 20.6 || !clear(s, s.p, { x, z }, 0.17)) continue
+      const chorus = []
+      if (kind === 7) {
+        for (const flank of [-1, 1]) {
+          const f = { x: x - fz * 0.88 * flank - fx * 0.24, z: z + fx * 0.88 * flank - fz * 0.24 }
+          if (clear(s, s.p, f, 0.23))
+            chorus.push({
+              ...f,
+              id: flank === 1 ? 3 : 1,
+              kind: 7,
+              side: flank,
+              mask: flank === 1 ? 0 : 2,
+              extra: true,
+              stride: 0,
+              age: 0,
+              angle: 0,
+              scale: flank === 1 ? 0.986 : 1.071,
+              moving: 0,
+              pace: 0,
+              lift: 0,
+              attack: 0,
+              flash: 0,
+              stun: 0,
+              reveal: 0,
+            })
+        }
+        if (chorus.length < 2) continue
+      }
+      s.narrowLane = false
       s.frightKind = kind
       s.frightCount++
       s.fright = {
@@ -1529,7 +1638,21 @@ function tickFright(s, dt) {
         attack: 0,
         lift: 0,
       }
-      if (kind === 5) {
+      if (kind >= 6) {
+        Object.assign(s.fright, {
+          id: kind === 6 ? 0 : 2,
+          age: -0.28,
+          phase: 'still',
+          moving: 0,
+          pace: 0,
+          pull: 0,
+          reveal: 0,
+          chorus,
+          mask: kind === 7 ? 3 : undefined,
+          y: kind === 6 ? 3.65 : 1.46,
+        })
+        s.emit(kind === 6 ? 'winch' : 'vigil', s.fright)
+      } else if (kind === 5) {
         Object.assign(s.fright, {
           id: 2,
           age: -0.22,
@@ -1543,12 +1666,14 @@ function tickFright(s, dt) {
       } else s.emit('foreboding', s.fright)
       return
     }
+    s.narrowLane = kind === 7
     s.frightIn = 1.4
     return
   }
   const m = s.fright
   m.age += dt
   if (m.age < 0) return
+  if (m.kind >= 6) return specialFright(s, m)
   if (m.kind === 5) return witness(s, m, dt)
   const t = m.age,
     u = m.kind === 4 ? clamp((t - 0.23) / 0.29, 0, 1) : clamp(t / 0.49, 0, 1),
@@ -1663,10 +1788,13 @@ export function tick(s, dt) {
       continue
     }
     const ox = m.x,
-      oz = m.z
+      oz = m.z,
+      previousAngle = m.angle,
+      previousSpeed = m.pace || 0
     if (m.stun) {
       m.moving = 0
       m.pace = 0
+      transferWeight(m, dt, previousAngle, previousSpeed, false)
       continue
     }
     const goal = m.next || s.p,
@@ -1732,6 +1860,8 @@ export function tick(s, dt) {
     const previous = m.stride
     m.travel = (m.travel || 0) + moved
     m.stride += (moved * (2 * Math.PI)) / cycle
-    if (range < 6 && Math.floor(previous / Math.PI) !== Math.floor(m.stride / Math.PI)) s.emit('step', m)
+    const heel = Math.floor(previous / Math.PI) !== Math.floor(m.stride / Math.PI)
+    transferWeight(m, dt, previousAngle, previousSpeed, heel)
+    if (range < 6 && heel) s.emit('step', m)
   }
 }

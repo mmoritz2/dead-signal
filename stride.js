@@ -10,6 +10,45 @@ export function stepLength(m) {
   return (m.fast ? 1.52 : m.heavy ? 1.14 : 1.23) * m.scale
 }
 
+// Integrate secondary motion in simulation time, including the double
+// support when one heel strikes and the previous foot is leaving the floor.
+// Normalized local acceleration drives the chest, then the head follows it.
+export function transferWeight(m, dt, previousAngle, previousSpeed, heel) {
+  const b = (m.balance ??= { drop: 0, velocity: 0, tilt: 0, bank: 0, twist: 0, head: 0, arm: 0 })
+  if (dt <= 0) return
+  const side = m.id % 2 ? 1 : -1
+  if (heel) {
+    const foot = cos(m.stride) > 0 ? -1 : 1
+    b.velocity -= min(m.pace, 2.8) * (0.17 + (foot === side ? 0.078 : 0)) * (m.heavy ? 1.48 : 1)
+  }
+  // Analytic damped spring. Do not depend on headset refresh rate.
+  const w = m.heavy ? 17 : 22
+  const v = b.velocity + 7 * b.drop
+  const damping = Math.exp(-7 * dt)
+  const rebound = (b.drop * cos(w * dt) + (v * sin(w * dt)) / w) * damping
+  b.velocity = (v * cos(w * dt) - w * b.drop * sin(w * dt)) * damping - 7 * rebound
+  b.drop = clamp(rebound, -0.039, 0.027)
+  const turn = clamp((m.angle - previousAngle) / dt, -4, 4)
+  const accel = clamp((m.pace - previousSpeed) / dt, -9, 9)
+  const damp = (x, target, k) => x + (target - x) * (1 - Math.exp(-k * dt))
+  b.tilt = damp(b.tilt, accel * 0.016, 7)
+  b.bank = damp(b.bank, turn * min(m.pace, 2) * 0.039, 8)
+  b.twist = damp(b.twist, turn * 0.076, 10)
+  b.head = damp(b.head, b.tilt + b.drop * 4, 12)
+  b.arm = damp(b.arm, b.tilt * 1.8 + b.twist * 0.47 + b.drop * 3, 6)
+}
+
+// Both legs must reach the ground at double support. Limit the pelvis
+// from each ankle before solving either leg, avoiding a locked-knee pop.
+export function supportHeight(m, walk, run) {
+  const phase = m.stride / PI
+  const contact = phase - Math.floor(phase)
+  const weight = 0.5 + 0.5 * cos(contact * 2 * PI)
+  const reach = (stepLength(m) / m.scale) * (0.28 - 0.0475 * run)
+  const floor = 0.101 + Math.sqrt(0.799 ** 2 - reach * reach - 0.049 ** 2)
+  return 0.882 - (0.882 - floor) * weight * walk
+}
+
 export function plantFoot(leg, m, walk, run, drag, hips, fall, fold) {
   const side = leg.a
   const phase = (m.stride / (2 * PI) + (side > 0 ? 0.5 : 0)) % 1
@@ -17,10 +56,12 @@ export function plantFoot(leg, m, walk, run, drag, hips, fall, fold) {
   const cycle = stepLength(m) / m.scale
   const reach = cycle * support * 0.5
   const swing = clamp((phase - support) / (1 - support), 0, 1)
-  const arc = sin(PI * swing)
+  const arc = sin(PI * (swing + (0.071 * run - 0.097 * drag) * sin(PI * swing)))
   const contact = phase < support
-  const stride = contact ? reach - phase * cycle : reach * (2 * ease(swing) - 1)
-  let x = side * (0.124 + 0.029 * arc + 0.021 * drag)
+  const stride = contact
+    ? reach - phase * cycle
+    : reach * (2 * ease(swing) - 1) - 0.062 * sin(2 * PI * swing) * arc * (1 - 0.49 * drag)
+  let x = side * (0.124 + (0.029 + 0.035 * drag) * arc + 0.021 * drag)
   let z = stride * walk + side * 0.117 * (1 - walk)
   const c = cos(m.angle),
     s = sin(m.angle)
@@ -52,7 +93,7 @@ export function plantFoot(leg, m, walk, run, drag, hips, fall, fold) {
     (0.39 * toe - (phase < 0.11 ? 1 - ease(phase / 0.11) : ease((swing - 0.72) / 0.28)) * 0.145) *
     (1 - 0.65 * drag) *
     walk
-  const lift = arc * (0.083 + 0.092 * run - 0.076 * drag) * walk + max(0.147 * roll, -0.061 * roll)
+  const lift = arc * (0.094 + 0.102 * run - 0.087 * drag) * walk + max(0.147 * roll, -0.061 * roll)
   const down = hips.y - 0.101 - lift
   const lateral = x - side * 0.092 - hips.x
   const forward = z - hips.z

@@ -8,15 +8,15 @@ import { glove } from './gloves.js'
 function wornAlloy(map, wear, bright = false) {
   if (!wear) return lit(map)
   const mat = lit(map, {
-    bumpMap: wear,
-    bumpScale: 0.00042,
-    shininess: bright ? 64 : 39,
+    bumpMap: map,
+    bumpScale: 0.00034,
+    shininess: bright ? 86 : 61,
     specular: bright ? 0x696a67 : 0x464749,
   })
   mat.customProgramCacheKey = () => 'ashford-metal'
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.scratches = { value: wear }
-    shader.uniforms.polish = { value: bright ? 0.61 : 0.43 }
+    shader.uniforms.polish = { value: bright ? 0.64 : 0.46 }
     shader.vertexShader =
       'varying vec3 propBevel;\n' +
       shader.vertexShader.replace(
@@ -36,11 +36,13 @@ function wornAlloy(map, wear, bright = false) {
       vec3 wornTex=texture2D(scratches,vMapUv*.82+vec2(.14,.09)).rgb;
       float edge=smoothstep(.02,.45,1.-max(max(propBevel.x,propBevel.y),propBevel.z));
       float nick=smoothstep(.046,.23,wornTex.g);
-      float scuff=clamp(.81*nick+edge*(.48+1.52*wornTex.g),0.,1.);
-      // Vary the direction and scale of the brushed finish at the bevels.
-      float grain=texture2D(scratches,vMapUv*vec2(.48,2.55)).g;
-      diffuseColor.rgb*=vec3(.87,.902,.92)*(.63+1.4*wornTex+grain*.63);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.365,.355,.323),scuff*.55);
+      float grain=texture2D(scratches,vMapUv*vec2(.61,3.65)).g;
+      float scuff=clamp(.26*nick+edge*(.46+.84*grain+.91*wornTex.g),0.,1.);
+      float brushing=smoothstep(.008,.23,grain);
+      // Dark oxide stays intact on flat fields. Only the corners polish through.
+      diffuseColor.rgb*=vec3(.77,.83,.9)*(.76+1.15*wornTex+grain*.42);
+      diffuseColor.rgb+=vec3(.14,.134,.123)*scuff*(.53+brushing);
+      float oil=clamp(.27+1.42*diffuseColor.g+brushing*.36,0.,1.);
     `,
         )
         .replace(
@@ -57,7 +59,21 @@ function wornAlloy(map, wear, bright = false) {
       steelRoom+=side*(ref.x<0.?vec3(.106,.035,.013):vec3(.07,.106,.118));
       float nearHand=1.-smoothstep(.43,1.19,length(vViewPosition));
       outgoingLight+=diffuseColor.rgb*vec3(.081,.094,.106)*nearHand;
-      outgoingLight+=steelRoom*(.24+.88*scuff+.64*grazing)*polish;
+      // Resolve the nearest fluorescent strips and warning lights separately
+      // for each eye. Use the current room lights, including blackouts.
+      vec3 liveReflection=vec3(0.);
+      #if NUM_POINT_LIGHTS > 0
+      vec3 viewReflect=reflect(-direction,normal);
+      for(int j=0;j<NUM_POINT_LIGHTS;j++){
+        vec3 delta=pointLights[j].position+vViewPosition;
+        float d2=max(dot(delta,delta),.03);
+        float cosine=saturate(dot(viewReflect,delta*inversesqrt(d2)));
+        float spread=pow(cosine,10.);
+        liveReflection+=pointLights[j].color*(.029*spread+.14*spread*spread*spread*spread)/(2.+d2);
+      }
+      #endif
+      float film=.21+.39*oil+.46*scuff+.35*grazing;
+      outgoingLight+=(steelRoom*(.17+.66*scuff+.67*grazing)+min(liveReflection,vec3(.21))*film)*polish;
       #include <opaque_fragment>
     `,
         )
@@ -78,7 +94,7 @@ function casing(w, h, d, r) {
     dir.fromBufferAttribute(n, i)
     for (const axis of ['x', 'y', 'z']) {
       edge[axis] = Math.sign(point[axis]) * (radii[axis] - r)
-      if (Math.abs(point[axis]) > radii[axis] * 0.8) dir[axis] += Math.sign(point[axis]) * 0.87
+      if (Math.abs(point[axis]) > radii[axis] * 0.8) dir[axis] = Math.sign(point[axis])
     }
     dir.normalize()
     point.copy(edge).addScaledVector(dir, r)
@@ -178,7 +194,7 @@ function build(alloy, id) {
     upper = group(base),
     b = new Batch(),
     panel = bevel(b)
-  const blue = wornAlloy(alloy.field[3], alloy.wear)
+  const blue = wornAlloy(alloy.patrol[1], alloy.wear)
   const steel = wornAlloy(alloy[1], alloy.wear, true)
   const rubber = lit(alloy[2], { shininess: 14, specular: 0x292325, bumpMap: alloy[2], bumpScale: 0.0015 })
   const leather = lit(alloy[3], { shininess: 21, specular: 0x36312a, bumpMap: alloy[3], bumpScale: 0.0011 })

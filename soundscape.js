@@ -234,6 +234,29 @@ export function createMix(ctx, out) {
         clip('step', 0.43, p, 0.97)
         clip('step', 0.52, p, 1.06, 0.154)
         return clip('snarl', 0.42, p, 0.69, 0.057)
+      case 'winch':
+        hushUntil = now + 1.58
+        ambience.gain.setTargetAtTime(0.028, now, 0.046)
+        clip('hinge', 0.21, p, 0.76)
+        return clip('rail', 0.3, p, 1.69, 0.152)
+      case 'strain':
+        clip('scrape', 0.27, p, 0.66)
+        return clip('breath', 0.36, p, 1.43, 0.08)
+      case 'reel':
+        clip('rush', 0.37, p, 1.57)
+        return clip('lock', 0.29, p, 0.85, 0.18)
+      case 'vigil':
+        hushUntil = now + 1.87
+        ambience.gain.setTargetAtTime(0.029, now, 0.063)
+        clip('murmur', 0.26, p.chorus[0], 0.71)
+        return clip('murmur', 0.28, p.chorus[1], 1.16, 0.19)
+      case 'vigilTurn':
+        clip('snap', 0.31, p.chorus[0], 0.91)
+        clip('snap', 0.27, p, 1.24, 0.132)
+        return clip('snap', 0.31, p.chorus[1], 0.7, 0.31)
+      case 'shatterMask':
+        clip('crash', 0.24, p, 1.73)
+        return clip('snarl', 0.41, p, 0.76, 0.05)
       case 'foreboding':
         // Make space for the movement cue before the sudden entrance.
         hushUntil = now + 1.4
@@ -360,7 +383,7 @@ export function createMix(ctx, out) {
     for (const { point, node } of tracked) {
       node.positionX.value = point.x
       node.positionZ.value = point.z
-      if (point.breed) node.positionY.value = point.y ?? 1.3
+      if (point.breed || point.kind === 6) node.positionY.value = point.y ?? 1.3
     }
     const dist = Math.hypot(s.p.x - x, s.p.z - z)
     x = s.p.x

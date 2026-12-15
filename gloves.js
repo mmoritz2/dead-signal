@@ -31,7 +31,7 @@ function jacket(hand, canvas, side) {
       (1 - 0.19 * T.MathUtils.smoothstep(t, 0.85, 1))
     pos.setXYZ(i, x * radius, t * 0.287, z * radius * 0.93)
     const shade =
-      (0.76 + folds * 0.178 * ridge + 0.25 * cuff + 0.17 * seam) *
+      (0.71 + folds * 0.178 * ridge + 0.25 * cuff + 0.17 * seam) *
       (1 - 0.68 * T.MathUtils.smoothstep(t, 0.83, 1))
     colors.push(shade, shade * 1.01, shade * 1.05)
     uv.setY(i, t)
@@ -82,8 +82,9 @@ export function glove(parent, alloy, left = false) {
   const root = group(parent),
     hand = group(root)
   if (left) hand.scale.x = -1
-  const [meshTex, suede, ripstop] = alloy.field
-  const leather = lit(suede, { bumpMap: suede, bumpScale: 0.0018, shininess: 14, specular: 0x211e1a }),
+  const [meshTex] = alloy.field
+  const [suede, , ripstop] = alloy.patrol
+  const leather = lit(suede, { bumpMap: suede, bumpScale: 0.00087, shininess: 31, specular: 0x35312b }),
     weave = lit(meshTex, { bumpMap: meshTex, bumpScale: 0.0011, shininess: 12, specular: 0x161615 }),
     metal = lit(alloy[1])
   const b = new Batch(),
@@ -106,7 +107,21 @@ export function glove(parent, alloy, left = false) {
       const piping = digit && (i === 1 || i === 5 || i === 7 || i === 11)
       const bulge = digit ? 0.98 + 0.045 * Math.cos(a * 2 + v * 13) : 1
       const pad = digit && i > 6 ? 1.08 : 1
-      positions.push(x + rx * Math.sin(a) * pad * bulge, y + ry * Math.cos(a) * bulge, z)
+      // Flatten the inside of the fingers, crown each knuckle and leave
+      // a compressed fold across the soft side of the bending joint.
+      const curve = (value, p) => Math.sign(value) * Math.abs(value) ** p
+      const flex = v / 0.55,
+        joint = Math.exp(-((flex - Math.round(flex)) ** 2) * 49)
+      const out = Math.sin(a),
+        across = Math.cos(a)
+      const guard = digit ? Math.max(out, 0) ** 2 * (0.145 * joint + 0.073) : 0
+      const crease = digit ? Math.min(0, out) * joint * 0.124 : 0
+      const shell = digit ? 0.788 + 0.144 * Math.min(1, Math.max(0, flex - 2)) : 0.849
+      positions.push(
+        x + rx * curve(out, shell) * pad * bulge * (1 + guard + crease),
+        y + ry * curve(across, shell) * bulge,
+        z,
+      )
       uv.push(i / n, v)
       segments.push(digit ? 1 : 0)
       const fold = digit && (weight > 0.17 || weight === 0.15)
@@ -124,9 +139,9 @@ export function glove(parent, alloy, left = false) {
     [0.075, 0.018, -0.009, 0.03, 0.036],
     [0.057, 0.022, -0.003, 0.027, 0.041],
     [0.041, 0.027, 0, 0.024, 0.046],
-    [0.018, 0.032, 0, 0.019, 0.048],
+    [0.018, 0.032, 0, 0.021, 0.048],
     [0.002, 0.033, 0.002, 0.017, 0.047],
-    [-0.012, 0.033, 0.003, 0.014, 0.043],
+    [-0.012, 0.033, 0.003, 0.016, 0.046],
     [-0.021, 0.032, 0.006, 0.007, 0.032],
     [-0.023, 0.033, 0.009, 0.002, 0.016],
   ].forEach(([z, x, y, rx, ry], i) => ring(24, i > 0, x, y, z, rx, ry, i / 8, 0.94))
@@ -142,7 +157,7 @@ export function glove(parent, alloy, left = false) {
       [0.034, 0.021, 0.018],
       [0.035, 0.029, 0.026],
     ][j]
-    const width = [0.0116, 0.012, 0.011, 0.0097, 0.0145][j]
+    const width = [0.0123, 0.0125, 0.01165, 0.0102, 0.0145][j]
     const chain = []
     let anchor = bone,
       offset = 0
@@ -160,11 +175,11 @@ export function glove(parent, alloy, left = false) {
         k === 2
           ? [
               [0, 1, 0.88],
-              [0.18, 0.93, 0.72],
+              [0.18, 0.975, 0.72],
               [0.39, 0.97, 1],
-              [0.66, 0.94, 0.95],
-              [0.87, 0.7, 0.85],
-              [0.98, 0.35, 0.8],
+              [0.66, 0.996, 0.95],
+              [0.87, 0.82, 0.85],
+              [0.98, 0.48, 0.8],
               [1, 0.001, 0.72],
             ]
           : [
@@ -227,9 +242,10 @@ export function glove(parent, alloy, left = false) {
       )
     shader.fragmentShader =
       'varying float digit; uniform sampler2D webbing;\n' +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
+      shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
       #include <map_fragment>
       vec2 q=vMapUv;
       float u=abs(q.x-.75)*3.8;
@@ -246,14 +262,34 @@ export function glove(parent, alloy, left = false) {
       float seam=1.-smoothstep(.012,.038+aa,abs(dist+.083));
       float stitch=smoothstep(.15,.69,sin((q.x+q.y*.37)*313.));
       vec3 textile=texture2D(webbing,q*mix(vec2(.86,1.),vec2(.33,.31),digit)).rgb;
-      diffuseColor.rgb=mix(diffuseColor.rgb*.43+textile*.084, textile*.69+diffuseColor.rgb*.13,pad);
-      diffuseColor.rgb*=1.-.75*rim;
-      diffuseColor.rgb+=vec3(.054,.048,.037)*seam*stitch;
-      float band=abs(fract(q.y/.55)-.082);
-      diffuseColor.rgb*=1.-.5*digit*(1.-smoothstep(.011,.062,band));
-      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.104,.126,.145);
+      vec3 hide=texture2D(map, q*mix(vec2(1.,.93),vec2(.42,.46),digit)).rgb;
+      float val=dot(hide,vec3(.41,.45,.14));
+      vec3 palm=vec3(.81,.67,.49)*val*.96+vec3(.016,.014,.012);
+      float distal=digit*smoothstep(.86,1.15,q.y);
+      float inside=smoothstep(.42,.64,q.x);
+      float reinforcement=clamp(.16*inside+.91*pad+.68*distal,0.,1.);
+      vec3 weave=vec3(.009,.011,.013)+textile*vec3(.48,.47,.46);
+      diffuseColor.rgb=mix(weave,palm,reinforcement)*(.42+.83*vColor.rgb);
+      float line=abs(abs(q.x-.5)-.263);
+      float pipe=digit*(1.-smoothstep(.008,.025+aa,line));
+      float tape=digit*(1.-smoothstep(.105,.134+aa,abs(q.x-.244)))*(1.-distal);
+      float ridge=sin(184.*q.y);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.019,.021,.022)+textile*(.23+.13*ridge),tape);
+      diffuseColor.rgb*=1.-.71*rim-.22*pipe;
+      diffuseColor.rgb+=vec3(.107,.084,.053)*(seam*stitch+pipe*.63*smoothstep(.13,.56,sin(230.*q.y)));
+      float band=abs(fract(q.y/.55+.5)-.5);
+      diffuseColor.rgb*=1.-.61*digit*(1.-smoothstep(.013,.091,band));
+      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.116,.129,.147);
     `,
-      )
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+      float fuzz=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);
+      outgoingLight+=vec3(.016,.022,.026)*fuzz*(.32+val+pad*.28)*(.7+.44*normal.y);
+      #include <opaque_fragment>
+    `,
+        )
   }
   const skin = new T.SkinnedMesh(geo, panels)
   skin.add(bone)
@@ -267,7 +303,7 @@ export function glove(parent, alloy, left = false) {
     b.ball(leather, 0x787b78, 0.052, y, 0.006 + j * 0.003, 0.005, 0.009, 0.013, 8)
     b.ball(weave, 0xc4c3bf, 0.045, y * 0.87, 0.033, 0.008, 0.009, 0.019, 8)
   }
-  b.ball(leather, 0x74716a, 0.007, 0.017, 0.049, 0.019, 0.025, 0.024, 12)
+  b.ball(weave, 0x92918c, 0.009, 0.015, 0.047, 0.021, 0.029, 0.028, 16)
   for (let j = 0; j < 12; j++) {
     const t = j / 11
     b.ball(
@@ -354,6 +390,8 @@ export function glove(parent, alloy, left = false) {
   b.build(hand)
   const sleeve = jacket(hand, ripstop, left ? -1 : 1)
   const curls = new Float32Array(5).fill(left ? 0.14 : 1)
+  const tips = curls.slice()
+
   function animate(dt, grasp, trigger, thumbTouch) {
     for (let j = 0; j < 5; j++) {
       const [base, middle, end] = digits[j]
@@ -361,15 +399,19 @@ export function glove(parent, alloy, left = false) {
       const goal = 0.127 + requested * 0.873 + (j < 4 ? j * 0.057 * (1 - requested) : 0)
       curls[j] = T.MathUtils.damp(curls[j], goal, j === 0 ? 37 : 25 - j * 1.8, dt)
       const f = curls[j]
+      tips[j] = T.MathUtils.damp(tips[j], f, f > tips[j] ? 32 - j * 2 : 24, dt)
+      const endFlex = tips[j]
       if (j === 4) {
         base.rotation.set(0.56 - 0.36 * f, 0.84 + 0.46 * f, -0.24)
         middle.rotation.set(0.21 - 0.4 * f, -0.28 - 0.55 * f, 0)
         end.rotation.set(-0.06 - 0.27 * f, -0.1 - 0.47 * f, 0)
       } else {
         const spread = (1.37 - j) * 0.105 * (1 - f)
-        base.rotation.set(spread, 0.05 + f * (0.78 + j * 0.032), 0)
+        // The two smaller fingers rotate inward as the palm cups.
+        base.rotation.set(spread - 0.032 * j * f, 0.04 + f * (0.79 + j * 0.042), -0.046 * j * f)
+        base.position.x = 0.034 - (j === 3 ? 0.004 : 0) - 0.00113 * j * f
         middle.rotation.y = 0.102 + (1.09 - 0.026 * j) * f
-        end.rotation.y = 0.085 + 0.8 * f * f
+        end.rotation.y = 0.085 + 0.83 * endFlex * endFlex
       }
     }
   }

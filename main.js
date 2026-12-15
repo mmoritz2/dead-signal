@@ -111,6 +111,7 @@ async function init() {
     fieldwear,
     exchange,
     masks,
+    patrol,
   ] = await Promise.all([
     atlas('derelict'),
     atlas('alloy'),
@@ -125,6 +126,7 @@ async function init() {
     atlas('fieldwear'),
     atlas('exchange'),
     atlas('porcelain'),
+    atlas('patrol'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -143,7 +145,9 @@ async function init() {
   )
   outfit.wear.wrapS = outfit.wear.wrapT = T.MirroredRepeatWrapping
   outfit.wear.anisotropy = 8
+  for (const t of patrol) t.wrapS = t.wrapT = T.MirroredRepeatWrapping
   outfit.field = fieldwear
+  outfit.patrol = patrol
   stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces, decay, exchange)
   // The architecture is already batched by material. Only opaque scenery
   // casts a flashlight shadow. Keep controller props clear of the beam.
@@ -153,7 +157,7 @@ async function init() {
       obj.receiveShadow = true
     }
   })
-  crowd = infected(scene, faces, tatters, salvage, masks)
+  crowd = infected(scene, faces, tatters, salvage, masks, patrol[3])
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
@@ -686,7 +690,13 @@ function draw() {
       m.z - 0.48 * m.fz + rim * m.fx,
     )
     flash.color.setHex(m.kind === 2 ? 0x8bbaff : m.kind === 1 ? 0xff542e : 0xffad67)
-    if (m.kind === 5) {
+    if (m.kind >= 6) {
+      flash.color.setHex(m.kind === 6 ? 0x9cccea : 0xff573a)
+      const peak = m.kind === 6 ? 0.83 : 1.33
+      const glow = Math.exp(-((m.age - peak) ** 2) * 37)
+      flash.intensity = (0.22 + 0.31 * m.reveal + 1.16 * glow) * (1 - (m.fade || 0))
+      if (m.kind === 6) flash.position.y = m.y + 0.17
+    } else if (m.kind === 5) {
       flash.color.setHex(0xc0e6f7)
       flash.intensity = (m.burst ? 1.13 : 0.28 + 0.34 * m.reveal) * (1 - (m.fade || 0))
     } else flash.intensity = 0.94 * Math.sin(Math.min(1, m.age / 1.09) * Math.PI) ** 2
@@ -1014,10 +1024,12 @@ window.render_game_to_text = () =>
               y,
               hunt,
               mask,
+              balance,
               listen,
               unmasked,
             }) => ({
               mask,
+              balance,
               listen,
               unmasked,
               breed,
