@@ -3,6 +3,7 @@ import * as T from './assets/three.module.min.js'
 import { $, pad, prefs, show, save } from './menu.js'
 import { audioState } from './soundscape.js'
 import { audio, sound, tension } from './audio.js'
+import { passenger } from './passenger.js'
 import { station } from './station.js'
 import { atlas, texture, V, mesh, group } from './geometry.js'
 import { infected } from './actors.js'
@@ -15,7 +16,21 @@ const canvas = $('world'),
   rig = group(scene),
   cam = new T.PerspectiveCamera(72, 1, 0.035, 75)
 rig.add(cam)
-let actionFX, renderer, s, session, stage, crowd, device, held, torch, flash, shock, panels, aimDot, vrMask
+let stalker,
+  actionFX,
+  renderer,
+  s,
+  session,
+  stage,
+  crowd,
+  device,
+  held,
+  torch,
+  flash,
+  shock,
+  panels,
+  aimDot,
+  vrMask
 let yaw = 0,
   pitch = 0,
   trigger = false,
@@ -96,6 +111,7 @@ async function init() {
   stage = station(scene, mats, outfit, velvet, film, rain, annex)
   crowd = infected(scene, faces, tatters)
   actionFX = encounters(scene)
+  stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
   held = handling(scene, device, outfit)
   torch = new T.SpotLight(0xfff1da, 39, 20, 0.36, 0.83, 1.45)
@@ -436,7 +452,7 @@ function emit(type, p) {
     delta.normalize().dot(V().crossVectors(forward, up)),
     p,
   )
-  if (type === 'jolt' && session) {
+  if (['jolt', 'screech', 'glass'].includes(type) && session) {
     for (const controller of Object.values(hands))
       controller.source.gamepad?.hapticActuators?.[0]?.pulse(0.39, 88)
   }
@@ -524,7 +540,7 @@ function step(dt) {
   )
   const local = cam.position.clone().applyAxisAngle(up, yaw)
   rig.position.set(s.p.x - local.x, 0, s.p.z - local.z)
-  Object.assign(s.view, { x: forward.x, y: forward.y, z: forward.z })
+  Object.assign(s.view, { x: forward.x, y: forward.y, z: forward.z, height: eye.y })
   G.tick(s, dt)
   if (trigger && !s.fire && !s.reload) fire()
 }
@@ -543,6 +559,7 @@ function draw() {
   tension(s, forward, eye)
   stage(s, cam, device.root)
   crowd(s, eye)
+  stalker(s, eye)
   actionFX(s, eye)
   const obj = device.root
   obj.position.copy(origin)
@@ -575,7 +592,13 @@ function draw() {
   torch.target.position.copy(eye).add(forward)
   flash.position.copy(obj.localToWorld(device.tip()))
   flash.intensity = recoil * 6
-  if (s.fright?.age >= 0 && !recoil) {
+  if (s.visitor && !recoil) {
+    const h = s.visitor,
+      angle = Math.atan2(s.p.x - h.x, s.p.z - h.z) + 1.09 * h.side
+    flash.position.set(h.x + Math.sin(angle) * 0.83, eye.y + 0.25, h.z + Math.cos(angle) * 0.83)
+    flash.color.setHex(h.phase === 'cry' ? 0xff421e : 0x95cbff)
+    flash.intensity = s.dread * (h.phase === 'cry' ? 1.35 : 0.68)
+  } else if (s.fright?.age >= 0 && !recoil) {
     const m = s.fright
     const rim = m.side * 0.56
     flash.position.set(
@@ -636,27 +659,33 @@ function draw() {
       : offer?.phase === 'ready'
         ? (offer.near?.left || offer.near?.right ? 'Squeeze grip • ' : 'Reach for ') + G.guns[offer.id].name
         : ''
-  const msg = danger
-    ? 'Move out of the red circle!'
-    : prizeHint
-      ? prizeHint
-      : a && G.boxes[a.key] && s.roll && (s.ammo || !session)
-        ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
-        : s.haunt && (s.ammo || !session)
-          ? (s.haunt.focus > 0
-              ? 'Hold your gaze  •  ' + Math.floor(s.haunt.focus * 100) + '%'
-              : 'Face the ghost  •  ' + ghostSide) + '   /   +100 scrap'
-          : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
-            ? vrHint
-            : s.timer
-              ? s.msg
-              : a && (!G.boxes[a.key] || s.time >= 5 || s.draws)
-                ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
-                : vrHint ||
-                  locate ||
-                  (!session && s.time < 5 && !s.kills
-                    ? 'Left click • Fire  /  Right drag • Look  /  Q • 180°'
-                    : '')
+  const msg =
+    s.visitor?.phase === 'cry' &&
+    !danger &&
+    s.ammo &&
+    (!session || held.mode === 'free' || held.mode === 'braced')
+      ? ''
+      : danger
+        ? 'Move out of the red circle!'
+        : prizeHint
+          ? prizeHint
+          : a && G.boxes[a.key] && s.roll && (s.ammo || !session)
+            ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
+            : s.haunt && (s.ammo || !session)
+              ? (s.haunt.focus > 0
+                  ? 'Hold your gaze  •  ' + Math.floor(s.haunt.focus * 100) + '%'
+                  : 'Face the ghost  •  ' + ghostSide) + '   /   +100 scrap'
+              : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
+                ? vrHint
+                : s.timer
+                  ? s.msg
+                  : a && (!G.boxes[a.key] || s.time >= 5 || s.draws)
+                    ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
+                    : vrHint ||
+                      locate ||
+                      (!session && s.time < 5 && !s.kills
+                        ? 'Left click • Fire  /  Right drag • Look  /  Q • 180°'
+                        : '')
   const round = 'ROUND ' + pad(s.round),
     ammo = s.effects.surge ? '∞' : s.reload ? 'RELOADING' : pad(s.ammo) + ' / ' + s.capacity,
     wave = s.shock ? 'PULSE ' + Math.ceil(s.shock) + 's' : 'PULSE READY'
@@ -804,6 +833,9 @@ window.render_game_to_text = () =>
           ward: s.ward,
           dark: s.dark,
           fright: s.fright,
+          visitor: s.visitor,
+          train: s.train,
+          dread: s.dread,
           jumps: s.jumps,
           looking,
           yaw,

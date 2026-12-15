@@ -107,6 +107,34 @@ export function createMix(ctx, out) {
       return true
     }
     switch (key) {
+      case 'summon':
+        hushUntil = now + 1.3
+        ambience.gain.setTargetAtTime(0.019, now, 0.095)
+        clip('veil', 0.32, p, 0.72)
+        clip('hinge', 0.16, p, 0.57, 0.32)
+        clip('breath', 0.22, p, 1.09, 0.38)
+        return false
+      case 'pursuit':
+        return clip('step', 0.41, p, 0.64 + 0.34 * Math.random())
+      case 'behind':
+        return clip('murmur', 0.42, p, 1.44)
+      case 'screech':
+        clip('shriek', 0.53, p, 0.79)
+        clip('snarl', 0.21, p, 1.65, 0.07)
+        clip('thud', 0.39, null, 0.64, 0.05)
+        return false
+      case 'wings':
+        clip('rush', 0.29, p, 1.56)
+        return false
+      case 'rattle':
+        clip('lock', 0.18, p, 0.84)
+        return clip('lock', 0.23, p, 1.14, 0.21)
+      case 'glass':
+        clip('crash', 0.43, p, 1.45)
+        clip('thud', 0.32, p, 0.72)
+        clip('thud', 0.19, p, 0.92, 0.34)
+        clip('scrape', 0.18, p, 0.68, 0.44)
+        return false
       case 'catch':
         clip('snap', 0.4, p, 1.08)
         return clip('bell', 0.14, null, 1.89, 0.05)
@@ -262,6 +290,13 @@ export function createMix(ctx, out) {
     const danger = Math.max(0, 1 - range / 7),
       urgent = s.hp < 40 || s.dark
     if (ctx.currentTime < hushUntil) return
+    if (s.visitor) {
+      const danger = Math.max(0, 1 - Math.hypot(s.visitor.x - x, s.visitor.z - z) / 4)
+      ambience.gain.setTargetAtTime(0.065, ctx.currentTime, 0.055)
+      nextBeat = t + 0.77 - 0.42 * danger
+      clip('heart', 0.108 + 0.105 * danger, null, 1 + 0.22 * danger)
+      return
+    }
     ambience.gain.setTargetAtTime(s.dark ? 0.16 : s.roll ? 0.42 : 0.87, ctx.currentTime, 0.18)
     nextBeat = t + 0.83 - 0.29 * danger - (urgent ? 0.13 : 0)
     if (bank && t >= nextRail && !s.roll && !s.dark) {

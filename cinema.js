@@ -265,6 +265,8 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
       lamp.color.setHex(hall ? 0xffac5b : cold ? 0x49dfff : 0xff4415)
       lamp.intensity = s.dark ? 6 : 76
     }
+    lamp.intensity *= 1 - 0.91 * s.dread
+    screen.color.multiplyScalar(1 - 0.94 * s.dread)
     updateBoxes(s, camera, hand)
   }
 }

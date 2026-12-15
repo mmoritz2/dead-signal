@@ -380,6 +380,13 @@ export function create(emit = () => {}, random = Math.random) {
     fright: null,
     frightIn: 4.5,
     frightKind: -1,
+    visitor: null,
+    visitorIn: 1.9,
+    visits: 0,
+    lastRoom: 'Platform 04',
+    train: null,
+    trainIn: 1.2,
+    dread: 0,
     blast: 0,
     mobs: [],
     dead: [],
@@ -1027,9 +1034,194 @@ function tickHaunt(s, dt) {
     s.emit('whisper', h)
   }
 }
+// The Passenger stands still under a direct gaze. Its footsteps, mask and
+// final burst of moths share one world-space position in both eyes.
+function arrive(s) {
+  const yaw = Math.atan2(s.view.x, -s.view.z)
+  const side = s.random() < 0.5 ? -1 : 1
+  const flank = s.visits && s.random() < 0.46
+  const angles = flank ? [1.28, -1.16, 0.53, -0.44, 0.25] : [0.32, -0.32, 0.255, -0.255, 0.53, -0.53]
+  for (const distance of [4.05, 3.2, 2.4]) {
+    for (const offset of angles) {
+      const a = yaw + offset * side
+      const x = s.p.x + Math.sin(a) * distance,
+        z = s.p.z - Math.cos(a) * distance
+      if (x < -6.58 || x > 19.58 || z < -17.58 || z > 20.58 || !clear(s, s.p, { x, z }, 0.22)) continue
+      if (s.mobs.some((m) => dist(m, { x, z }) < 0.8)) continue
+      s.visits++
+      s.visitor = {
+        x,
+        z,
+        side: Math.sign(offset) * side,
+        phase: 'arrive',
+        age: 0,
+        clock: 0,
+        stare: 0,
+        foot: 0,
+        watching: false,
+        moving: false,
+        step: 0,
+        close: false,
+        delay: 0.6 + s.random() * 0.5,
+      }
+      s.emit('summon', s.visitor)
+      return
+    }
+  }
+  s.visitorIn = 1
+}
+function dismiss(s) {
+  s.visitor = null
+  s.visitorIn = 13 + s.random() * 10
+  s.frightIn = Math.max(2.5, s.frightIn)
+}
+function changePhase(h, phase) {
+  h.phase = phase
+  h.clock = 0
+  h.moving = false
+}
+function tickVisitor(s, dt) {
+  const here = room(s.p)
+  if (s.lastRoom !== here) {
+    s.lastRoom = here
+    if (s.visits && !s.visitor) s.visitorIn = Math.min(s.visitorIn, 2.3 + s.random() * 2.8)
+  }
+  const h = s.visitor
+  if (!s.jumps || s.rest || s.roll || s.warning || s.effects.freeze || s.haunt || s.fright) {
+    if (h) dismiss(s)
+    return
+  }
+  if (!h) {
+    s.visitorIn -= dt
+    if (
+      s.visitorIn <= 0 &&
+      s.scare > 1.2 &&
+      s.frightIn > 0 &&
+      !s.train &&
+      !s.mobs.some((m) => dist(m, s.p) < 2.7)
+    )
+      arrive(s)
+    return
+  }
+  h.age += dt
+  h.clock += dt
+  const range = dist(s.p, h)
+  if (range < 0.98 || range > 7.6 || !clear(s, s.p, h, 0.025)) return dismiss(s)
+  const facing = ((h.x - s.p.x) * s.view.x + (h.z - s.p.z) * s.view.z) / range
+  // Accept a look at the mask or upper body, including from seated height.
+  const eyeY = s.view.height ?? 1.62,
+    up = s.view.y || 0
+  const upper = h.close ? eyeY : 2.065
+  const aim = clamp(eyeY + range * up, Math.min(eyeY, upper - 0.46), upper + 0.1) - eyeY
+  const alignment = (facing * range + up * aim) / Math.hypot(range, aim)
+  h.watching = alignment > (h.watching ? 0.963 : 0.976)
+  if (h.phase === 'scatter') {
+    if (h.clock >= 0.88) dismiss(s)
+    return
+  }
+  if (h.phase === 'cry') {
+    if (h.clock > 0.68) {
+      changePhase(h, 'scatter')
+      s.emit('wings', h)
+    }
+    return
+  }
+  if (s.mobs.some((m) => dist(m, s.p) < 1.98)) {
+    changePhase(h, 'scatter')
+    s.emit('wings', h)
+    return
+  }
+  if (h.phase === 'arrive') {
+    if (h.age >= h.delay) changePhase(h, 'hunt')
+    return
+  }
+  if (h.watching) {
+    h.stare += dt
+    h.moving = false
+    if (h.stare >= 1.64 && !h.close) {
+      changePhase(h, 'scatter')
+      s.emit('wings', h)
+      return
+    }
+  } else {
+    h.stare = Math.max(0, h.stare - 2 * dt)
+    // Stay on the original side if the player turns. Never follow the camera.
+    const step = Math.min(Math.max(0, range - 1.26), dt * (h.clock < 0.46 ? 1.25 : 4.85))
+    h.moving = step > 0.001
+    if (h.moving) {
+      h.x += ((s.p.x - h.x) * step) / range
+      h.z += ((s.p.z - h.z) * step) / range
+      h.step += step
+      if (h.step > h.foot) {
+        s.emit('pursuit', h)
+        h.foot = h.step + 0.65
+      }
+    }
+  }
+  if (range < 1.59 && !h.close) {
+    h.close = true
+    h.wait = 0
+    s.emit('behind', h)
+  }
+  if (h.close) h.wait += dt
+  if ((h.close && (facing > 0.64 || h.wait > 1.6)) || h.clock > 5.4) {
+    changePhase(h, 'cry')
+    s.emit('screech', h)
+  }
+}
+function tickTrain(s, dt) {
+  if (!s.jumps || s.roll || s.rest || s.haunt || s.warning || s.effects.freeze) {
+    s.train = null
+    return
+  }
+  if (s.train) {
+    const pane = s.train
+    pane.age += dt
+    if (!pane.hit && pane.age >= 0.45) {
+      pane.hit = true
+      s.emit('glass', pane)
+    }
+    if (pane.age > 3) s.train = null
+    return
+  }
+  if (
+    (s.trainIn -= dt) > 0 ||
+    s.visitor ||
+    s.fright ||
+    s.view.x > -0.57 ||
+    s.p.x < -6.12 ||
+    room(s.p) !== 'Platform 04'
+  )
+    return
+  const z = s.p.z + ((-6.72 - s.p.x) * s.view.z) / s.view.x
+  if (Math.abs(z) > 9.95 || !clear(s, s.p, { x: -6.72, z }, 0.04)) return
+  const window = { x: -6.72, z: Math.floor(z / 2) * 2 + 1, age: 0, hit: false }
+  if (!clear(s, s.p, window, 0.04)) return
+  s.train = window
+  s.trainIn = 14 + 12 * s.random()
+  s.emit('rattle', window)
+}
+function tickDread(s, dt) {
+  tickTrain(s, dt)
+  tickVisitor(s, dt)
+  const h = s.visitor
+  const amount = h
+    ? h.phase === 'scatter'
+      ? 0
+      : h.phase === 'cry'
+        ? 1
+        : 0.84
+    : s.fright
+      ? 0.72
+      : s.train?.hit && s.train.age < 1.5
+        ? 0.53
+        : 0
+  s.dread += (amount - s.dread) * (1 - Math.exp(-dt * (amount > s.dread ? 5.8 : 2.9)))
+}
 // A world-space apparition never enters the target list or takes control of
 // the camera. Pick a clear lane at the start of the wind-up and commit to it.
 function tickFright(s, dt) {
+  if (s.visitor || s.train) return
   if (!s.jumps || s.rest || s.effects.freeze || s.warning || s.haunt || s.roll) {
     if (s.fright) {
       s.fright = null
@@ -1133,8 +1325,17 @@ export function tick(s, dt) {
   for (const k of ['fire', 'blast', 'dark', 'warp', 'shock', 'hit', 'hurt', 'timer'])
     s[k] = Math.max(0, s[k] - dt)
   tickBox(s, dt)
+  tickDread(s, dt)
   tickFright(s, dt)
-  if (!s.fright && !s.roll && !s.rest && !s.effects.freeze && (s.scare -= dt) <= 0) {
+  if (
+    !s.visitor &&
+    !s.train &&
+    !s.fright &&
+    !s.roll &&
+    !s.rest &&
+    !s.effects.freeze &&
+    (s.scare -= dt) <= 0
+  ) {
     s.scare = 15 + s.random() * 11
     startHaunt(s)
   }

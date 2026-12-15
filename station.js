@@ -1,3 +1,4 @@
+import { trainGlass } from './passenger.js'
 import { cinema } from './cinema.js'
 import { south } from './south.js'
 import * as T from './assets/three.module.min.js'
@@ -100,7 +101,9 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
     })
     map.anisotropy = 4
     box(solid, black, x, y, z, w + 0.1, h + 0.1, 0.1, angle)
-    box(neon(map), white, x + 0.06 * Math.sin(angle), y, z + 0.06 * Math.cos(angle), w, h, 0.015, angle)
+    const display = neon(map)
+    box(display, white, x + 0.06 * Math.sin(angle), y, z + 0.06 * Math.cos(angle), w, h, 0.015, angle)
+    return display
   }
   scene.background = new T.Color(0x173138)
   scene.fog = new T.FogExp2(0x122c32, 0.064)
@@ -237,8 +240,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
       b.add(solid, black, new T.TubeGeometry(curve, 24, 0.024, 5), 0, 0, 0)
     }
   }
-  const neonGlass = neon(rain[3]),
-    passenger = neon(rain[0])
+  const neonGlass = neon(rain[3])
   // Westbound rolling stock.
   box(iron, white, -7.33, 1.91, 0, 0.7, 3.82, 19.9, 0, 2)
   for (const y of [0.35, 0.62, 1.38, 3.18, 3.56])
@@ -246,18 +248,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
   for (let j = -9; j <= 9; j += 2) {
     box(solid, steel, -6.9, 2.32, j, 0.15, 1.35, 1.72)
     box(iron, white, -6.82, 2.32, j, 0.065, 1.23, 1.59)
-    const occupied = j === 1 || j === -7
-    box(
-      occupied ? passenger : neonGlass,
-      occupied ? white : j % 3 === 0 ? 0xab5227 : 0x40606a,
-      -6.78,
-      2.32,
-      j,
-      1.45,
-      1.1,
-      0.02,
-      H,
-    )
+    box(neonGlass, j % 3 === 0 ? 0xab5227 : 0x40606a, -6.78, 2.32, j, 1.45, 1.1, 0.02, H)
     for (const y of [1.95, 2.65]) box(solid, black, -6.74, y, j, 0.04, 0.05, 1.53)
     box(solid, steel, -6.72, 2.3, j, 0.04, 1.23, 0.055)
   }
@@ -349,15 +340,33 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
       c.rotate(pi / 30)
       c.fillRect(-5, -241, i % 5 ? 5 : 13, i % 5 ? 18 : 49)
     }
-    c.rotate(0.52)
-    c.fillRect(-7, -182, 14, 214)
-    c.rotate(-1.64)
-    c.fillRect(-11, -137, 22, 170)
   })
   cyl(solid, black, 0, 4.3, -4.2, 0.73, 0.22, H, 0, 48)
   b.add(neon(face), white, new T.CircleGeometry(0.65, 48), 0, 4.3, -4.08)
+  const hands = group(scene, 0, 4.3, -4.068),
+    pointers = new Batch()
+  pointers.box(solid, black, 0.171, 0.083, 0, 0.046, 0.63, 0.012, 0, 0, -1.12)
+  pointers.box(solid, black, -0.088, 0.174, 0, 0.036, 0.54, 0.012, 0, 0, 0.52)
+  pointers.cyl(solid, brass, 0, 0, 0.013, 0.043, 0.02, H)
+  pointers.build(hands)
   cyl(solid, black, 0, 5.7, -4.2, 0.04, 2.1)
-  sign('ASHFORD   •   TERMINAL', 0, 3.19, -4.17, 4.25, 0.64, 0, '#e3f2dc')
+  const board = sign('ASHFORD   •   TERMINAL', 0, 3.19, -4.17, 4.25, 0.64, 0, '#e3f2dc')
+  const normal = board.map
+  const warning = texture(768, 160, (ctx, w, h) => {
+    ctx.fillStyle = '#200506'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#ff6341'
+    ctx.shadowBlur = 12
+    ctx.shadowColor = '#ff260c'
+    ctx.font = '102px Anton'
+    ctx.textAlign = 'center'
+    ctx.fillText("DON'T LOOK AWAY", 384, 124, 682)
+    ctx.shadowBlur = 0
+    ctx.fillStyle = '#0005'
+    for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1)
+    for (let j = 0; j < 250; j++) ctx.fillRect(Math.random() * w, Math.random() * h, Math.random() * 65, 0.9)
+  })
+  const windowHit = trainGlass(scene, rain[0])
   const extension = south(scene, maps, outfit, velvet, annex, { halo, sign, dark })
   const wing = cinema(scene, maps, outfit, velvet, film, { point, halo, sign, shaft, dark })
   b.build(scene)
@@ -390,16 +399,25 @@ export function station(scene, maps, outfit, velvet, film, rain, annex) {
     wing(s, camera, hand)
     extension(s, camera)
     const night = s.dark > 0
-    lamps.value = night ? 0.045 : 1
-    passenger.color.setHex(night ? 0x714939 : 0xffffff)
-    glow.color.setHex(night ? 0x52201b : 0xffffff)
-    glass.color.setHex(night ? 0x24404b : 0xffffff)
-    shaft.color.setHex(night ? 0x331e18 : 0xffffff)
-    hemi.intensity = night ? 0.12 : 0.46
-    moon.intensity = night ? 0.07 : 0.53
-    keyLight.intensity = night ? 2 : 52
+    const d = s.dread
+    windowHit(s)
+    const visit = s.visitor
+    board.map = visit && visit.phase !== 'scatter' ? warning : normal
+    board.color.setScalar(board.map === normal ? 1 : 4.15)
+    hands.rotation.z = visit ? Math.PI * 2 * T.MathUtils.smoothstep(visit.age, 0, 1.28) : 0
+    scene.fog.density = 0.069 + 0.068 * d
+    scene.fog.color.setRGB(0.0045 - 0.003 * d, 0.019 - 0.015 * d, 0.026 - 0.018 * d)
+    lamps.value = night ? 0.045 : 0.92 - 0.86 * d
+    neonGlass.color.setHex(night ? 0x714939 : 0xffffff).multiplyScalar(1 - 0.84 * d)
+    glow.color.setHex(night ? 0x52201b : 0xffffff).multiplyScalar(1 - 0.97 * d)
+    glass.color.setHex(night ? 0x24404b : 0xffffff).multiplyScalar(0.82 - 0.76 * d)
+    shaft.color.setHex(night ? 0x331e18 : 0xffffff).multiplyScalar(1 - 0.96 * d)
+    hemi.intensity = night ? 0.12 : 0.34 - 0.24 * d
+    moon.intensity = night ? 0.07 : 0.44 - 0.4 * d
+    keyLight.intensity = night ? 2 : 45 - 43 * d
     beacon.intensity = night ? 10 : 31 + 6 * Math.sin(4 * s.time)
-    emergency.intensity = night ? 6 : 38
-    relay.intensity = s.power ? 84 : 14
+    emergency.intensity = night ? 6 : 34 - 26 * d
+    relay.intensity = (s.power ? 84 : 14) * (1 - 0.89 * d)
+    beacon.intensity *= 1 - 0.81 * d
   }
 }

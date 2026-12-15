@@ -110,6 +110,44 @@ export function sound(key, pan = 0, point = null) {
   if (!ctx || !prefs.sound) return
   if (mix.play(key, point)) return
   const hiss = (f, e, t, v) => voice(f, e, t, v, pan, 0, 'noise')
+  // Slightly detuned bowed tones bend away from each other as the lights fail.
+  if (key === 'summon') {
+    voice(141, 43, 3.2, 0.29, pan)
+    for (const k of [-1, 1]) {
+      voice(479 + 2 * k, 391 + 74 * k, 2.1, 0.07, 0.61 * k, 0.17, 'triangle')
+      voice(1581 + 3 * k, 991 + 98 * k, 1.78, 0.019, 0.49 * k, 0.61)
+    }
+    return
+  }
+  if (key === 'wings') {
+    for (let i = 0; i < 20; i++) {
+      const q = i / 20
+      voice(
+        1050 + 700 * Math.random(),
+        180 + q * 810,
+        0.14,
+        0.075 * (1 - q * 0.81),
+        pan * (1 - q) + Math.sin(i * 4) * q,
+        0.041 * i,
+        'noise',
+      )
+    }
+    return
+  }
+  if (key === 'glass') {
+    for (const f of [1172, 1930, 2287, 3256, 4985])
+      voice(f, f * 0.95, 0.5 + Math.random() * 0.43, 0.027, pan, Math.random() * 0.086)
+    return
+  }
+  if (key === 'behind' || key === 'pursuit' || key === 'rattle') {
+    hiss(684, 92, 0.28, 0.19)
+    return
+  }
+  if (key === 'screech') {
+    voice(178, 34, 1.36, 0.29, pan)
+    voice(944, 287, 0.83, 0.057, pan, 0.09, 'triangle')
+    return
+  }
   if (['jolt', 'foreboding'].includes(key)) {
     rasp(key === 'jolt', pan)
     return
@@ -304,7 +342,7 @@ export function tension(s, front, eye) {
   const boss = s.mobs.some((m) => m.boss),
     pressure = Math.max(0, 1 - range / 8)
   nextBeat = s.time + (boss ? 0.33 : 0.55) - pressure * 0.103
-  if (s.rest || s.effects.freeze || !nearest || s.dark || s.roll) return
+  if (s.rest || s.effects.freeze || !nearest || s.dark || s.roll || s.visitor || s.train) return
   const pattern = [55, 55, 82.41, 55, 58.27, 55, 73.42, 51.91]
   const f = pattern[beat % 8]
   if (pressure || boss || beat % 2 === 0) {
