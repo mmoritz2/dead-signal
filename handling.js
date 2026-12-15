@@ -2,7 +2,7 @@ import * as T from './assets/three.module.min.js'
 import { V, group, Batch, lit, neon } from './geometry.js'
 import { glove } from './gloves.js'
 import { braceZ, magazine, magPose } from './arsenal.js'
-import { seatMagazine, takeMagazine } from './survival.js'
+import { seatMagazine, takeMagazine, boxes, releasePrize } from './survival.js'
 
 function buzz(hand, amount, time = 55) {
   hand?.source.gamepad?.hapticActuators?.[0]?.pulse(amount, time)
@@ -60,6 +60,56 @@ export function handling(scene, device, alloy) {
     releasePos = V()
   let releasing = 0
   const free = left.root
+  let stowed = false
+  const gripPose = V(),
+    approach = V(),
+    handRotation = new T.Quaternion()
+  // This target is shared with the actual rendered prize. A remote squeeze never
+  // claims it. Both controllers use gripSpace rather than the pointing ray.
+  function updateOffer(s, hands, eye, dt) {
+    stowed = false
+    const r = s.roll
+    if (r?.phase === 'held') {
+      const hand = hands[r.side],
+        joint = tracked(hand)
+      if (!joint?.visible || !hand.squeeze) {
+        releasePrize(s)
+      } else {
+        joint.getWorldPosition(gripPose)
+        joint.getWorldQuaternion(handRotation)
+        r.offer.copy(gripPose)
+        r.pose.copy(handRotation)
+      }
+    }
+    if (r?.phase === 'ready') {
+      const [x, z] = boxes[r.key]
+      const d = Math.hypot(x - eye.x, z - eye.z) || 1
+      const span = Math.min(0.51, d * 0.64)
+      approach.set(
+        eye.x + ((x - eye.x) * span) / d,
+        Math.max(0.46, eye.y - 0.235) + 0.015 * Math.sin(3 * s.time),
+        eye.z + ((z - eye.z) * span) / d,
+      )
+      if (!r.offer) {
+        r.offer = V(x, 1.53, z + 0.18)
+        r.pose = new T.Quaternion()
+        r.near = { left: false, right: false }
+      }
+      // Close to the lid this is a short lift. At spawn the prize travels
+      // across the gap, leaving it reachable without room-scale walking.
+      const rise = T.MathUtils.smoothstep(r.age, 0.42, 1.28)
+      r.offer.set(x, 1.53, z + 0.18).lerp(approach, rise)
+      r.offer.y += 0.15 * Math.sin(rise * Math.PI)
+      for (const side of ['left', 'right']) {
+        const joint = tracked(hands[side])
+        const old = r.near[side]
+        r.near[side] =
+          !!joint?.visible && joint.getWorldPosition(gripPose).distanceTo(r.offer) < (old ? 0.195 : 0.16)
+        if (!old && r.near[side]) buzz(hands[side], 0.19, 30)
+      }
+    }
+    stowed = !!((r?.phase === 'ready' && r.near?.right) || r?.side === 'right')
+  }
   let mode = 'free',
     lastGun,
     contents = 0,
@@ -75,6 +125,7 @@ export function handling(scene, device, alloy) {
     seenBrace = false,
     lastTime = 0
   function reset(s) {
+    stowed = false
     mode = 'free'
     lastGun = s.gun
     pose.copy(magPose(s.gun))
@@ -166,6 +217,11 @@ export function handling(scene, device, alloy) {
     const playing = s.mode === 'playing'
     const down = !!hands.left?.squeeze
     measure(s, hands, eye, forward)
+    if (playing) updateOffer(s, hands, eye, dt)
+    if (s.roll?.phase === 'held' || s.roll?.side) {
+      cancel()
+      return
+    }
     if (!playing || !available || lastGun !== s.gun) {
       cancel()
       pose.copy(magPose(s.gun))
@@ -178,7 +234,7 @@ export function handling(scene, device, alloy) {
       ['carrying', 'seating', 'removing'].includes(mode)
     )
       cancel()
-    if (mode === 'free' && down && !locked) {
+    if (mode === 'free' && down && !locked && !s.roll?.near?.left) {
       if (atBelt && (!canHold || lp.distanceTo(belt) < lp.distanceTo(anchor))) {
         mode = 'carrying'
         contents = s.capacity
@@ -272,14 +328,18 @@ export function handling(scene, device, alloy) {
     const dt = Math.min(0.09, Math.max(0, s.time - lastTime))
     lastTime = s.time
     const press = hands.right?.source.gamepad?.buttons[0]?.value || 0
-    device.right.animate(dt, 1, 0.48 + 0.52 * Math.max(press, trigger ? 1 : 0), 1)
+    const gripping = s.roll?.phase === 'held'
+    device.stow(stowed)
+    if (stowed) device.right.animate(dt, gripping ? 1 : 0.12, gripping ? 0.93 : 0.12, gripping ? 1 : 0)
+    else device.right.animate(dt, 1, 0.48 + 0.52 * Math.max(press, trigger ? 1 : 0), 1)
     if (!s.manualMagazines) return
     const l = tracked(hands.left)
     const carrying = mode === 'carrying' || mode === 'seating'
-    const show = s.mode === 'playing' && available
+    const show = s.mode === 'playing' && !!l?.visible
     free.visible = show
     flying.visible = drop > 0
-    holder.visible = show && !s.magazine && !s.reload && !s.effects.surge && !carrying
+    holder.visible =
+      show && available && !gripping && !stowed && !s.magazine && !s.reload && !s.effects.surge && !carrying
     spare.visible = carrying || holder.visible
     marker.visible =
       show &&
@@ -311,7 +371,10 @@ export function handling(scene, device, alloy) {
     }
     const grip = hands.left.source.gamepad?.buttons[1]?.value || 0
     const pull = hands.left.source.gamepad?.buttons[0]?.value || 0
-    const curl = carrying || mode === 'removing' ? 0.95 : Math.max(blend, grip * 0.88)
+    const curl =
+      (gripping && s.roll.side === 'left') || carrying || mode === 'removing'
+        ? 0.95
+        : Math.max(blend, grip * 0.88)
     left.animate(dt, curl, Math.max(curl, pull), hands.left.source.gamepad?.buttons[4]?.touched ? 1 : 0)
     spare.position.copy(carrying ? lp : belt)
     spare.quaternion.copy(carrying ? handQ : holder.quaternion)
@@ -356,6 +419,9 @@ export function handling(scene, device, alloy) {
     update,
     draw,
     hint,
+    get stowed() {
+      return stowed
+    },
     get mode() {
       return mode
     },
@@ -369,6 +435,7 @@ export function handling(scene, device, alloy) {
       atBelt,
       canHold,
       nearMag,
+      stowed,
       carriedAmmo: mode === 'carrying' ? contents : null,
       installed: installed.visible,
       belt,

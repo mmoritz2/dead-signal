@@ -203,6 +203,12 @@ function makeCase(scene, key, maps, outfit, wood, halo) {
     c.fillText(text, 384, 93, 664)
     sign.needsUpdate = true
   }
+  const grasp = mesh(
+    chest,
+    new T.TorusGeometry(1, 0.035, 5, 36),
+    new T.MeshBasicMaterial({ transparent: true, opacity: 0.86, depthWrite: false }),
+  )
+  const turnQ = new T.Quaternion()
   const target = V(),
     toward = V()
   return (s, camera, light, hand) => {
@@ -215,7 +221,7 @@ function makeCase(scene, key, maps, outfit, wood, halo) {
       taking = r?.phase === 'collect',
       ready = r?.phase === 'ready'
     const age = r?.age || 0,
-      close = taking ? clamp(age / collectTime) : 0
+      close = taking ? clamp(age / (r.side ? 0.26 : collectTime)) : 0
     const open = r ? (opening ? ease((age - 0.17) / 0.46) : 1 - ease((close - 0.31) / 0.69)) : 0
     const jiggle = opening ? Math.sin(age * 65) * 0.015 * (1 - ease(age / 0.27)) : 0
     const bounce =
@@ -229,7 +235,7 @@ function makeCase(scene, key, maps, outfit, wood, halo) {
     source.visible = open > 0.005
     label.visible = (!r && near && !s.roll) || ready
     if (label.visible) {
-      const action = s.manualMagazines ? 'R GRIP' : 'E'
+      const action = s.manualMagazines ? (ready ? 'GRIP' : 'R GRIP') : 'E'
       title(
         ready
           ? action + '   TAKE  ' + guns[r.id].name.toUpperCase()
@@ -240,8 +246,9 @@ function makeCase(scene, key, maps, outfit, wood, halo) {
       label.lookAt(target)
       label.scale.setScalar(Math.min(1, 0.54 + 0.2 * Math.hypot(s.p.x - x, s.p.z - z)))
     }
+    grasp.visible = false
     const item = prize.root
-    item.visible = !!r && open > 0.14 && close < 0.96
+    item.visible = !!r && open > 0.14 && (!!r.side || close < 0.96)
     if (!r) return
     light.position.set(x, 1.23, z + 0.24)
     light.intensity = open * (ready ? 3.3 : 2.35)
@@ -279,6 +286,40 @@ function makeCase(scene, key, maps, outfit, wood, halo) {
       0.79 + pop * (0.814 + 0.055 * Math.sin(t * 3)) + 0.17 * settle,
       0.19,
     )
+    if (s.manualMagazines && r.offer) {
+      const u = ease((age - 0.42) / 0.86)
+      const follow = ready ? u : 1
+      const highlight = ready && (r.near?.left || r.near?.right)
+      const size = T.MathUtils.lerp(1.78, 0.72, follow)
+      const q = item.quaternion
+      if (ready) {
+        target.set(0, 1, 0)
+        q.slerp(turnQ.setFromAxisAngle(target, H + 0.26 * Math.sin(t * 1.5)), u)
+        if (u > 0.42) label.visible = false
+      } else if (r.side) {
+        q.copy(r.pose)
+      }
+      // Place the palm socket exactly on the offer point even as the model turns.
+      target.copy(r.offer)
+      chest.worldToLocal(target)
+      item.position.copy(target).add(toward.set(0, 0.119, -0.061).multiplyScalar(size).applyQuaternion(q))
+      item.scale.setScalar(size)
+      grasp.visible = ready && u > 0.52
+      grasp.position.copy(target)
+      grasp.scale.setScalar(highlight ? 0.081 : 0.064 + 0.005 * Math.sin(5 * t))
+      grasp.material.color.setHex(highlight ? 0x97ffd2 : 0xffd780)
+      camera.getWorldPosition(toward)
+      grasp.lookAt(toward)
+      if (taking) {
+        hand.getWorldPosition(toward)
+        chest.worldToLocal(toward)
+        item.position.lerp(toward, ease(close))
+        hand.getWorldQuaternion(turnQ)
+        q.slerp(turnQ, ease(close))
+        item.scale.setScalar(0.72 - 0.06 * close)
+      }
+      return
+    }
     if (taking) {
       hand.getWorldPosition(toward)
       chest.worldToLocal(toward)

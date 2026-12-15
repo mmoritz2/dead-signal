@@ -27,6 +27,16 @@ function casing(w, h, d, r) {
 
 // Original Ashford salvage set. All variants share the glove and pickup poses.
 const designs = {
+  banshee: [0.508, 0.046, 0x73a593, 0x23514a, '10'],
+  jackpot: [0.282, 0.038, 0xdca348, 0x97372a, '77'],
+  haven: [0.421, 0.047, 0xa3cbde, 0x30547b, '18'],
+  echo: [0.426, 0.041, 0xa895ba, 0x644974, '22'],
+  cinder: [0.392, 0.047, 0xdf783b, 0x6d3426, '42'],
+  midnight: [0.458, 0.041, 0x8b8ea8, 0x22263c, '00'],
+  undertow: [0.512, 0.048, 0x5b9d99, 0x243d42, '38'],
+  vesper: [0.362, 0.034, 0xe8c789, 0x9c7950, '56'],
+  briar: [0.44, 0.043, 0x9bae69, 0x3d4c31, '66'],
+  domino: [0.307, 0.037, 0xe3d2ae, 0x252525, '11'],
   arc: [0.212, 0.036, 0xadb4b8, 0x494f55, '04'],
   wraith: [0.475, 0.043, 0x777d76, 0x4a5140, '17'],
   tempest: [0.502, 0.049, 0x9f7854, 0x603625, '29'],
@@ -97,10 +107,10 @@ function marking(id) {
 }
 function build(alloy, id) {
   const [length, width, tint, paint] = designs[id]
-  const compact = id === 'arc',
-    twin = id === 'tempest',
-    wrap = id === 'siphon',
-    short = id === 'phantom'
+  const compact = ['arc', 'jackpot', 'domino'].includes(id),
+    twin = ['tempest', 'banshee', 'undertow'].includes(id),
+    wrap = ['siphon', 'briar', 'vesper'].includes(id),
+    short = ['phantom', 'echo', 'cinder'].includes(id)
   const base = new T.Group(),
     upper = group(base),
     b = new Batch(),
@@ -163,6 +173,92 @@ function build(alloy, id) {
     panel(blue, 0x777d81, 0, 0.116, z, 0.071, 0.012, 0.035)
     panel(blue, coal, 0, 0.073, z, 0.078, 0.014, 0.056)
   }
+  // Ashford's lost-property collection. Each silhouette carries an object
+  // from the station: the clock, switchboard, brass bells or ticket counter.
+  const brass = 0xd4ae66
+  const hoop = (z, r, c) => b.add(steel, c, new T.TorusGeometry(r, 0.005, 6, 22), 0, 0.078, z)
+  if (id === 'banshee') {
+    for (let i = 0; i < 7; i++) {
+      const h = 0.047 + Math.sin(i * 0.53) * 0.053
+      for (const a of [-1, 1])
+        b.cyl(steel, i % 2 ? tint : brass, a * 0.042, 0.023 + h / 2, -0.16 - i * 0.031, 0.012, h, 0, 0, 10)
+    }
+  } else if (id === 'jackpot') {
+    for (const a of [-1, 1]) {
+      b.cyl(steel, brass, a * 0.049, 0.004, -0.075, 0.054, 0.025, 0, H, 24)
+      b.cyl(blue, paint, a * 0.063, 0.004, -0.075, 0.045, 0.004, 0, H, 24)
+      for (let i = 0; i < 8; i++)
+        pin(a * 0.065, 0.004 + 0.033 * Math.sin((i * H) / 2), -0.075 + 0.033 * Math.cos((i * H) / 2), 0.005)
+      panel(steel, brass, a * 0.033, 0.055, -0.053, 0.012, 0.018, 0.221)
+    }
+  } else if (id === 'haven') {
+    for (const a of [-1, 1]) {
+      panel(steel, tint, a * 0.054, 0.04, -0.106, 0.014, 0.145, 0.131, 0.006, 0.23, a * 0.29)
+      for (let i = 0; i < 3; i++)
+        panel(blue, paint, a * 0.067, 0.04, -0.088 - i * 0.019, 0.009, 0.087, 0.009, 0.002, 0.23, a * 0.29)
+    }
+    hoop(-0.094, 0.034, tint)
+  } else if (id === 'echo') {
+    for (let j = 0; j < 3; j++) hoop(-0.049 - j * 0.087, 0.027 + j * 0.005, j === 1 ? brass : tint)
+    for (const a of [-1, 1]) tube(steel, tint, a * 0.042, 0.034, -0.187, 0.011, 0.306)
+  } else if (id === 'cinder') {
+    for (const a of [-1, 1]) {
+      tube(steel, paint, a * 0.05, 0.022, -0.188, 0.026, 0.27)
+      for (let j = 0; j < 7; j++) tube(steel, tint, a * 0.05, 0.022, -0.11 - j * 0.027, 0.029, 0.012)
+    }
+  } else if (id === 'midnight') {
+    tube(steel, brass, 0, 0.071, -0.063, 0.052, 0.045)
+    tube(blue, paint, 0, 0.071, -0.038, 0.046, 0.007)
+    for (let j = 0; j < 12; j++)
+      tube(
+        steel,
+        brass,
+        0.038 * Math.sin((j * Math.PI) / 6),
+        0.071 + 0.038 * Math.cos((j * Math.PI) / 6),
+        -0.032,
+        0.0028,
+        0.004,
+        7,
+      )
+    b.box(steel, worn, 0, 0.086, -0.029, 0.003, 0.033, 0.004)
+    b.box(steel, worn, 0.01, 0.071, -0.029, 0.024, 0.003, 0.004)
+  } else if (id === 'undertow') {
+    for (const a of [-1, 1]) {
+      b.cyl(blue, paint, a * 0.058, -0.008, -0.133, 0.084, 0.046, 0, H, 24)
+      b.cyl(steel, tint, a * 0.084, -0.008, -0.133, 0.071, 0.009, 0, H, 24)
+      for (let j = 0; j < 8; j++)
+        pin(a * 0.09, -0.008 + 0.055 * Math.sin((j * H) / 2), -0.133 + 0.055 * Math.cos((j * H) / 2), 0.008)
+    }
+  } else if (id === 'vesper') {
+    for (const a of [-1, 1]) {
+      panel(steel, brass, a * 0.035, 0.07, -0.136, 0.014, 0.064, 0.26, 0.006, 0.14)
+      for (let j = 0; j < 5; j++)
+        b.cyl(steel, brass, a * 0.046, 0.017, -0.116 - j * 0.035, 0.015, 0.068 - 0.008 * j, 0, 0, 12)
+    }
+  } else if (id === 'briar') {
+    for (const a of [-1, 1])
+      for (let j = 0; j < 7; j++)
+        panel(
+          steel,
+          j % 2 ? tint : paint,
+          a * 0.047,
+          0.047,
+          -0.12 - j * 0.035,
+          0.018,
+          0.088,
+          0.033,
+          0.008,
+          -0.66,
+          a * 0.26,
+        )
+  } else if (id === 'domino') {
+    for (let j = 0; j < 3; j++) {
+      panel(steel, tint, 0, 0.068, 0.008 - j * 0.081, 0.062, 0.014, 0.071)
+      for (const a of [-1, 1])
+        for (let i = 0; i <= j; i++)
+          b.cyl(blue, coal, a * 0.014, 0.076, 0.008 - j * 0.081 - (i - j * 0.5) * 0.019, 0.005, 0.002)
+    }
+  }
   b.build(upper)
   // Layered lower silhouette, hand-worn leather and cross-hatched rubber.
   panel(blue, gunmetal, 0, -0.041, -0.029, 2 * w + 0.004, 0.044, 0.26, 0.008)
@@ -204,7 +300,7 @@ function build(alloy, id) {
       tube(blue, 0x82888a, a * 0.029, 0.02, -0.142 - reach / 2, 0.029, reach)
       tube(steel, 0xb3b4ad, a * 0.029, 0.02, -0.191, 0.031, 0.014)
     }
-    panel(leather, 0xbd7950, 0, -0.017, -0.284, 0.119, 0.072, 0.23, 0.018)
+    panel(leather, id === 'tempest' ? 0xbd7950 : tint, 0, -0.017, -0.284, 0.119, 0.072, 0.23, 0.018)
     for (let j = 0; j < 11; j++) b.box(blue, 0x514138, 0, -0.015, -0.195 - j * 0.018, 0.121, 0.044, 0.005)
     panel(blue, gunmetal, 0, 0.047, -0.32, 0.013, 0.009, 0.344)
   } else {
@@ -251,6 +347,7 @@ export function emitter(parent, maps, alloy, held = true) {
   const root = group(parent),
     cache = library.get(alloy) || {}
   library.set(alloy, cache)
+  const instances = {}
   let active, model, right
   if (held) {
     right = glove(root, alloy)
@@ -276,7 +373,8 @@ export function emitter(parent, maps, alloy, held = true) {
     if (active === id) return
     active = id
     if (model) root.remove(model)
-    model = (cache[id] ??= build(alloy, id)).clone()
+    // The carousel revisits these instances frequently. Keep one per owner.
+    model = instances[id] ??= (cache[id] ??= build(alloy, id)).clone()
     root.add(model)
     installed.position.copy(magPose(id))
   }
@@ -292,6 +390,21 @@ export function emitter(parent, maps, alloy, held = true) {
     flare.material.opacity = Math.min(1, recoil * 8)
     flare.scale.setScalar(recoil * 1.68)
   }
+  function stow(hide) {
+    model.visible = !hide
+    if (hide) {
+      installed.visible = false
+      flare.visible = false
+    }
+  }
   configure('arc')
-  return { root, right, installed, configure, update, tip: () => V(0, 0.015, -designs[active][0] - 0.056) }
+  return {
+    root,
+    right,
+    installed,
+    configure,
+    update,
+    stow,
+    tip: () => V(0, 0.015, -designs[active][0] - 0.056),
+  }
 }

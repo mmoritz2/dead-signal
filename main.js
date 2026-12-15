@@ -145,6 +145,7 @@ async function init() {
         if (e.data.handedness === 'right') resume()
         return
       }
+      if (s.roll?.phase === 'held') return
       if (e.data.handedness === 'left') G.pulse(s)
       else {
         trigger = true
@@ -155,12 +156,23 @@ async function init() {
       if (e.data.handedness === 'right') trigger = false
     })
     hand.addEventListener('squeezestart', (e) => {
-      if (e.data.handedness === 'left') {
-        if (hands.left) hands.left.squeeze = true
-      } else if (playing()) G.use(s)
+      const side = e.data.handedness
+      if (hands[side]) hands[side].squeeze = true
+      if (!playing()) return
+      if (s.roll?.phase === 'ready' && s.roll.offer) {
+        if (G.grabPrize(s, side)) {
+          held.cancel()
+          trigger = false
+          hands[side]?.source.gamepad?.hapticActuators?.[0]?.pulse(0.48, 85)
+        }
+        return
+      }
+      if (side === 'right' && s.roll?.phase !== 'held') G.use(s)
     })
     hand.addEventListener('squeezeend', (e) => {
-      if (e.data.handedness === 'left' && hands.left) hands.left.squeeze = false
+      const side = e.data.handedness
+      if (hands[side]) hands[side].squeeze = false
+      if (playing() && s.roll?.side === side) G.releasePrize(s)
     })
   }
   renderer.setAnimationLoop(frame)
@@ -194,6 +206,7 @@ const ready = () => (building ??= init())
 function reset() {
   s = G.create(emit)
   s.manualMagazines = !!session
+  s.jumps = prefs.jumps
   held.reset(s)
   yaw = pitch = vx = vz = 0
   trigger = false
@@ -423,6 +436,10 @@ function emit(type, p) {
     delta.normalize().dot(V().crossVectors(forward, up)),
     p,
   )
+  if (type === 'jolt' && session) {
+    for (const controller of Object.values(hands))
+      controller.source.gamepad?.hapticActuators?.[0]?.pulse(0.39, 88)
+  }
   if (type === 'fire') {
     sparks(V(p.x, p.y, p.z))
   } else if (type === 'pulse') shock.position.set(p.x, 0.54, p.z)
@@ -453,7 +470,7 @@ function pose() {
 function fire() {
   if (
     playing() &&
-    (!session || (hands.right?.hand.visible && !['seating', 'removing'].includes(held.mode)))
+    (!session || (!held.stowed && hands.right?.hand.visible && !['seating', 'removing'].includes(held.mode)))
   ) {
     pose()
     G.shoot(s, origin, ray)
@@ -558,6 +575,17 @@ function draw() {
   torch.target.position.copy(eye).add(forward)
   flash.position.copy(obj.localToWorld(device.tip()))
   flash.intensity = recoil * 6
+  if (s.fright?.age >= 0 && !recoil) {
+    const m = s.fright
+    const rim = m.side * 0.56
+    flash.position.set(
+      m.x - 0.48 * m.fx - rim * m.fz,
+      eye.y + (m.kind === 0 ? -0.37 : m.kind === 1 ? 0.12 : 0.52),
+      m.z - 0.48 * m.fz + rim * m.fx,
+    )
+    flash.color.setHex(m.kind === 2 ? 0x8bbaff : m.kind === 1 ? 0xff542e : 0xffad67)
+    flash.intensity = 0.94 * Math.sin(Math.min(1, m.age / 1.09) * Math.PI) ** 2
+  } else flash.color.setHex(0xffb66a)
   if (particles) {
     particles.visible = s.blast > 0
     const elapsed = 0.205 - s.blast
@@ -601,30 +629,39 @@ function draw() {
   const vrHint = session ? held.hint(s) : ''
   const ghostSide =
     s.haunt && ((s.haunt.z - s.p.z) * forward.x - (s.haunt.x - s.p.x) * forward.z > 0 ? 'Right' : 'Left')
+  const offer = session && s.roll
+  const prizeHint =
+    offer?.phase === 'held'
+      ? 'Release grip to equip ' + G.guns[offer.id].name
+      : offer?.phase === 'ready'
+        ? (offer.near?.left || offer.near?.right ? 'Squeeze grip • ' : 'Reach for ') + G.guns[offer.id].name
+        : ''
   const msg = danger
     ? 'Move out of the red circle!'
-    : a && G.boxes[a.key] && s.roll && (s.ammo || !session)
-      ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
-      : s.haunt && (s.ammo || !session)
-        ? (s.haunt.focus > 0
-            ? 'Hold your gaze  •  ' + Math.floor(s.haunt.focus * 100) + '%'
-            : 'Face the ghost  •  ' + ghostSide) + '   /   +100 scrap'
-        : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
-          ? vrHint
-          : s.timer
-            ? s.msg
-            : a && (!G.boxes[a.key] || s.time >= 5 || s.draws)
-              ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
-              : vrHint ||
-                locate ||
-                (!session && s.time < 5 && !s.kills
-                  ? 'Left click • Fire  /  Right drag • Look  /  Q • 180°'
-                  : '')
+    : prizeHint
+      ? prizeHint
+      : a && G.boxes[a.key] && s.roll && (s.ammo || !session)
+        ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
+        : s.haunt && (s.ammo || !session)
+          ? (s.haunt.focus > 0
+              ? 'Hold your gaze  •  ' + Math.floor(s.haunt.focus * 100) + '%'
+              : 'Face the ghost  •  ' + ghostSide) + '   /   +100 scrap'
+          : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
+            ? vrHint
+            : s.timer
+              ? s.msg
+              : a && (!G.boxes[a.key] || s.time >= 5 || s.draws)
+                ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
+                : vrHint ||
+                  locate ||
+                  (!session && s.time < 5 && !s.kills
+                    ? 'Left click • Fire  /  Right drag • Look  /  Q • 180°'
+                    : '')
   const round = 'ROUND ' + pad(s.round),
     ammo = s.effects.surge ? '∞' : s.reload ? 'RELOADING' : pad(s.ammo) + ' / ' + s.capacity,
     wave = s.shock ? 'PULSE ' + Math.ceil(s.shock) + 's' : 'PULSE READY'
   const remaining = (s.rest ? 'Intermission' : s.pending + s.mobs.length + ' infected') + ' • ' + G.room(s.p)
-  aimDot.visible = !!session && playing() && obj.visible
+  aimDot.visible = !!session && playing() && obj.visible && !held.stowed
   vrMask.visible = !!session && (s.hurt > 0 || (prefs.comfort && walking && playing()))
   if (session) {
     aimDot.position.copy(origin).addScaledVector(ray, contact.length - 0.02)
@@ -708,7 +745,7 @@ function draw() {
       $('rush').dataset.key = restInfo
       $('rush').innerHTML = restInfo
     }
-    $('notice').classList.toggle('intro',msg.startsWith('Left click'))
+    $('notice').classList.toggle('intro', msg.startsWith('Left click'))
     $('notice').textContent = msg
     $('reticle').classList.toggle('hit', s.hit > 0)
     $('stats').innerHTML = '<b><strong>+</strong> ' + s.hp + '</b> HP<br>' + s.scrap + ' SCRAP'
@@ -766,6 +803,8 @@ window.render_game_to_text = () =>
           haunt: s.haunt,
           ward: s.ward,
           dark: s.dark,
+          fright: s.fright,
+          jumps: s.jumps,
           looking,
           yaw,
           pitch,

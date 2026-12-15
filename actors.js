@@ -549,6 +549,7 @@ export function infected(scene, faces, tatters) {
   return (s, eye) => {
     stamps.count = 0
     const all = [...s.mobs, ...s.dead]
+    if (s.fright?.age >= 0) all.push(s.fright)
     for (const [m, rig] of active)
       if (!all.includes(m)) {
         active.delete(m)
@@ -568,9 +569,15 @@ export function infected(scene, faces, tatters) {
       }
       if (cap.parent === head) cap.visible = regalia.visible = !!m.boss
       root.visible = true
-      root.position.set(m.x, 0, m.z)
+      const nightmare = m === s.fright
+      const vanish = m.fade || 0
+      root.position.set(
+        m.x,
+        nightmare ? m.lift + Math.min(0.31, Math.max(-0.48, eye.y - 1.49)) * 0.92 - vanish ** 2 * 1.87 : 0,
+        m.z,
+      )
       root.rotation.y = m.angle
-      root.scale.setScalar(m.scale)
+      root.scale.set(m.scale * (1 - 0.73 * vanish), m.scale, m.scale)
       const range = Math.hypot(eye.x - m.x, eye.z - m.z)
       head.geometry = heads[id][range > 4.2 * m.scale ? 1 : 0]
       const time = (rig.time = !s.effects.freeze || m.down ? s.time : (rig.time ?? s.time))
@@ -609,6 +616,17 @@ export function infected(scene, faces, tatters) {
         1,
         0.2 + 0.16 * breath + 0.3 * twitch + 0.67 * wind + 0.9 * strike + 0.5 * fall,
       )
+      if (nightmare) {
+        head.rotation.z += 0.26 * sin(7 * m.age) + 0.05 * sin(m.age * 72)
+        head.morphTargetInfluences[0] = Math.min(1, m.age * 6)
+        head.scale.y = 1.12
+        body.rotation.z += 0.18 * sin(m.age * 10)
+        if (m.kind === 1) body.rotation.z -= m.side * 0.29 * (1 - vanish)
+        if (m.kind === 2) {
+          head.rotation.z += 0.56 * (1 - vanish)
+          body.rotation.x += 0.42 * (1 - smooth(m.age, 0.18, 0.5))
+        }
+      } else head.scale.y = 1
       shade(m, 0, -0.18, 1.35, 2.44)
       const breadth = m.heavy ? 1.24 : id === 1 ? 0.85 : id === 3 ? 0.93 : 1
       body.scale.x = breadth
@@ -658,9 +676,16 @@ export function infected(scene, faces, tatters) {
       )
       for (const mat of [skin, fabric]) {
         mat.emissive.setRGB(m.flash * 1.45, m.flash * 0.29, m.flash * 0.1)
+        if (nightmare) {
+          const gleam = 0.014 + 0.029 * strike
+          if (m.kind === 2) mat.emissive.setRGB(0.004, 0.011, gleam)
+          else mat.emissive.setRGB(gleam, 0.003, 0.001)
+        }
+        if (m.burning > 0) mat.emissive.setRGB(0.29 + 0.09 * sin(time * 19), 0.034, 0.003)
         if ((s.effects.freeze || m.ice) && !fall) mat.emissive.setRGB(0.03, 0.23, 0.36)
       }
       eyes.value =
+        (nightmare ? 1.7 : 0) +
         (1 - fall) * (0.39 + 0.09 * breath + 0.7 * wind + (m.heavy ? 0.62 : 0) + min(0.58, range * 0.09))
     }
     stamps.instanceMatrix.needsUpdate = true

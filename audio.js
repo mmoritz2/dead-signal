@@ -110,6 +110,26 @@ export function sound(key, pan = 0, point = null) {
   if (!ctx || !prefs.sound) return
   if (mix.play(key, point)) return
   const hiss = (f, e, t, v) => voice(f, e, t, v, pan, 0, 'noise')
+  if (['jolt', 'foreboding'].includes(key)) {
+    rasp(key === 'jolt', pan)
+    return
+  }
+  if (key === 'catch') return sound('grasp', pan)
+  if (
+    [
+      'banshee',
+      'jackpot',
+      'haven',
+      'echo',
+      'cinder',
+      'midnight',
+      'undertow',
+      'vesper',
+      'briar',
+      'domino',
+    ].includes(key)
+  )
+    key = 'fire'
   switch (key) {
     case 'conductor':
       for (const f of [92, 116, 138]) voice(f, f * 0.81, 2.9, 0.22, pan, 0.07, 'triangle')

@@ -59,6 +59,7 @@ export const prefs = {
   high: 0,
   best: 0,
   sound: true,
+  jumps: true,
   volume: 85,
   speed: 100,
   sensitivity: 100,
@@ -119,15 +120,23 @@ $('help').onclick = () =>
       row('Assist / Swap / Use', 'A / X / Right grip') +
       row('Call next round early', 'Y') +
       row('Pause / Resume', 'B / Right trigger') +
-      '<p>Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Open the gold Mystery Box ahead on your left with E or right grip. Your first draw is free. Later draws cost 200 scrap. Face the ghost in a blackout for a time stop and 100 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
+      '<p>Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Open the gold Mystery Box ahead on your left with E or right grip. Your first draw is free. In VR, reach for the floating ring with either controller. Squeeze grip to inspect your prize and release to equip it. You can turn off jump scares in Settings. Later draws cost 200 scrap. Face the ghost in a blackout for a time stop and 100 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
   )
 $('settings').onclick = () => {
   show(
     'Settings',
-    ['sensitivity', 'speed', 'snap', 'volume', 'comfort', 'sound']
+    ['sensitivity', 'speed', 'snap', 'volume', 'comfort', 'sound', 'jumps']
       .map((key, i) => {
         const value = prefs[key],
-          name = ['Mouse sensitivity', 'Move speed', 'Snap turn', 'Volume', 'VR comfort vignette', 'Sound'][i]
+          name = [
+            'Mouse sensitivity',
+            'Move speed',
+            'Snap turn',
+            'Volume',
+            'VR comfort vignette',
+            'Sound',
+            'Jump scares',
+          ][i]
         return (
           '<label class="row">' +
           name +

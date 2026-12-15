@@ -151,15 +151,15 @@ export function encounters(scene) {
       trailGeometry.setDrawRange(0, j)
       arcs.material.opacity = Math.min(1, s.arcTime * 13)
     }
-    const burst = s.shards || s.drain
+    const burst = s.shards || s.drain || s.relicBurst
     fragments.visible = !!burst
     if (burst) {
       const drain = burst === s.drain
       const f = 1 - burst.left / (drain ? 0.45 : 0.42)
-      fragments.material.color.setHex(drain ? 0xff3567 : 0x94e6ff)
+      fragments.material.color.setHex(burst.color || (drain ? 0xff3567 : 0x94e6ff))
       for (let i = 0; i < 36; i++) {
         const a = i * 2.4 + f * 5
-        const r = drain ? 0.36 * (1 - f) : f * (0.4 + (i % 7) * 0.16)
+        const r = drain ? 0.36 * (1 - f) : (burst.inward ? 1 - f : f) * (0.4 + (i % 7) * 0.16)
         const t = drain ? f * 0.89 : 0
         piece.position.set(
           burst.x + (eye.x - burst.x) * t + Math.cos(a) * r,

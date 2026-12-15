@@ -101,9 +101,99 @@ export const guns = {
   phantom: { name: 'Phantom', capacity: 16, delay: 0.24, dmg: 88, bonus: 172, color: 0xb484ff },
   volt: { name: 'Volt', capacity: 14, delay: 0.31, dmg: 75, bonus: 142, color: 0xc4ff41 },
   rime: { name: 'Rime', capacity: 20, delay: 0.17, dmg: 54, bonus: 107, color: 0x72bcff },
+  banshee: {
+    name: 'Banshee',
+    capacity: 8,
+    delay: 0.43,
+    dmg: 98,
+    bonus: 164,
+    color: 0x79deca,
+    perk: 'Stuns the crowd',
+  },
+  jackpot: {
+    name: 'Jackpot',
+    capacity: 21,
+    delay: 0.14,
+    dmg: 47,
+    bonus: 111,
+    color: 0xffcd54,
+    perk: '+50 scrap per kill',
+  },
+  haven: {
+    name: 'Haven',
+    capacity: 10,
+    delay: 0.29,
+    dmg: 70,
+    bonus: 138,
+    color: 0x55d6ff,
+    perk: 'Kills grant a shield',
+  },
+  echo: {
+    name: 'Echo',
+    capacity: 19,
+    delay: 0.195,
+    dmg: 62,
+    bonus: 102,
+    color: 0xd3a4ff,
+    perk: 'Hits repeat after a delay',
+  },
+  cinder: {
+    name: 'Cinder',
+    capacity: 23,
+    delay: 0.13,
+    dmg: 45,
+    bonus: 93,
+    color: 0xff752a,
+    perk: 'Burns infected over time',
+  },
+  midnight: {
+    name: 'Midnight',
+    capacity: 12,
+    delay: 0.275,
+    dmg: 76,
+    bonus: 145,
+    color: 0x8384ff,
+    perk: '3 kills stop time',
+  },
+  undertow: {
+    name: 'Undertow',
+    capacity: 9,
+    delay: 0.37,
+    dmg: 88,
+    bonus: 153,
+    color: 0x53d7d2,
+    perk: 'Pulls a crowd together',
+  },
+  vesper: {
+    name: 'Vesper',
+    capacity: 28,
+    delay: 0.12,
+    dmg: 48,
+    bonus: 115,
+    color: 0xffed9b,
+    perk: 'Hits recharge pulse',
+  },
+  briar: {
+    name: 'Briar',
+    capacity: 18,
+    delay: 0.22,
+    dmg: 79,
+    bonus: 143,
+    color: 0x95cf6a,
+    perk: 'Splits on impact',
+  },
+  domino: {
+    name: 'Domino',
+    capacity: 26,
+    delay: 0.15,
+    dmg: 50,
+    bonus: 100,
+    color: 0xf4e3ca,
+    perk: 'Streaks build damage',
+  },
   siphon: { name: 'Siphon', capacity: 9, delay: 0.34, dmg: 139, bonus: 245, color: 0xff3567 },
 }
-export const prizes = ['wraith', 'tempest', 'phantom', 'volt', 'rime']
+export const prizes = Object.keys(guns).filter((id) => id !== 'arc' && id !== 'siphon')
 export const room = (p) =>
   p.z > 10
     ? p.x < 2
@@ -136,7 +226,7 @@ function equip(s, id) {
   s.magazine = true
   s.ammo = s.capacity
   s.reload = 0
-  message(s, guns[id].name + ' equipped', 2)
+  message(s, guns[id].name + (guns[id].perk ? ' • ' + guns[id].perk : ' equipped'), 2.45)
 }
 export function swap(s) {
   if (!s.spare || s.mode !== 'playing') return
@@ -279,11 +369,17 @@ export function create(emit = () => {}, random = Math.random) {
     savedAmmo: 0,
     roll: null,
     draws: 0,
+    bag: [],
+    midnightKills: 0,
     haunt: null,
     view: { x: 0, y: 0, z: -1 },
     warp: 0,
     dark: 0,
-    scare: 9,
+    scare: 10,
+    jumps: true,
+    fright: null,
+    frightIn: 4.5,
+    frightKind: -1,
     blast: 0,
     mobs: [],
     dead: [],
@@ -436,7 +532,7 @@ export function use(s) {
   if (s.mode !== 'playing') return
   const a = nearby(s)
   if (!a || a.lock) return
-  if (boxes[a.key] && s.roll) return collectPrize(s)
+  if (boxes[a.key] && s.roll) return s.manualMagazines ? undefined : collectPrize(s)
   if (s.scrap < a.cost) return message(s, 'Need ' + (a.cost - s.scrap) + ' more scrap')
   s.scrap -= a.cost
   if (a.key === 'gate') {
@@ -451,7 +547,13 @@ export function use(s) {
     s.scare = 0.15
   }
   if (boxes[a.key]) {
-    const choices = prizes.filter((k) => k !== s.gun && k !== s.spare)
+    let choices = s.bag.filter((k) => k !== s.gun && k !== s.spare)
+    if (!choices.length) {
+      s.bag = [...prizes]
+      choices = s.bag.filter((k) => k !== s.gun && k !== s.spare)
+    }
+    const id = choices[Math.floor(s.random() * choices.length)]
+    s.bag.splice(s.bag.indexOf(id), 1)
     if (s.haunt) {
       s.haunt = null
       s.dark = 0
@@ -459,7 +561,7 @@ export function use(s) {
     s.draws++
     s.roll = {
       key: a.key,
-      id: choices[Math.floor(s.random() * choices.length)],
+      id,
       phase: 'opening',
       age: 0,
       index: 0,
@@ -711,6 +813,67 @@ export function trace(s, o, d) {
   }
   return { length: Math.max(0.05, length), target, critical }
 }
+function relicHit(s, m, k) {
+  const id = s.gun
+  if (id === 'echo' && m.hp > 0) (m.echoes ??= []).push({ time: s.time + 0.31, value: 58 * k })
+  if (id === 'cinder' && m.hp > 0) {
+    m.burning = 1.35
+    m.heat = k
+  }
+  if (id === 'vesper') s.shock = Math.max(0, s.shock - 1.25)
+  if (m.hp <= 0) {
+    if (id === 'jackpot') {
+      s.scrap += 50
+      s.emit('coin', m)
+    }
+    if (id === 'haven') s.effects.shield = Math.max(s.effects.shield, 1.9)
+    if (id === 'midnight' && ++s.midnightKills % 3 === 0) {
+      s.effects.freeze = Math.max(s.effects.freeze, 3)
+      s.warning = null
+      s.emit('chime', m)
+    }
+  }
+  if (['banshee', 'undertow', 'briar'].includes(id)) {
+    const group = s.mobs.filter((n) => dist(m, n) < 3.45 && clear(s, m, n, 0))
+    if (id === 'briar') {
+      const linked = group
+        .filter((n) => n !== m)
+        .sort((a, b) => dist(a, m) - dist(b, m))
+        .slice(0, 2)
+      s.arcs = [m, ...linked]
+      s.arcTime = 0.19
+      for (const n of linked) damage(s, n, 48 * k)
+    } else {
+      for (const n of group) {
+        if (id === 'banshee') {
+          n.stun = Math.max(n.stun, n.boss ? 0.23 : 1.1)
+          n.attack = 0
+        } else if (n !== m && !n.boss) n.pull = { x: m.x, z: m.z, left: 0.52 }
+      }
+    }
+  }
+  s.relicBurst = { x: m.x, z: m.z, left: 0.42, color: guns[id].color, inward: id === 'undertow' }
+}
+function delayedEffects(s, dt) {
+  for (const m of [...s.mobs]) {
+    if (m.echoes?.length && m.echoes[0].time <= s.time) {
+      damage(s, m, m.echoes.shift().value)
+      s.emit('repeat', m)
+      if (m.hp <= 0) continue
+    }
+    if (m.burning > 0) {
+      const before = Math.ceil(m.burning / 0.45)
+      m.burning = Math.max(0, m.burning - dt)
+      if (Math.ceil(m.burning / 0.45) < before) damage(s, m, 24 * m.heat)
+    }
+    if (m.pull?.left > 0 && !s.effects.freeze) {
+      m.pull.left -= dt
+      const { x, z } = m.pull,
+        d = dist(m.pull, m)
+      if (d > 0.74) move(s, m, (x - m.x) * dt * 2.6, (z - m.z) * dt * 2.6, 0.3)
+    }
+  }
+}
 export function shoot(s, o, d) {
   if (s.fire > 0 || s.reload || !s.ammo) return
   const spec = guns[s.gun]
@@ -721,9 +884,10 @@ export function shoot(s, o, d) {
   const { length, target, critical } = trace(s, o, d)
   s.emit('fire', { x: o.x + d.x * length, y: o.y + d.y * length, z: o.z + d.z * length })
   if (target) {
-    const k = s.boost ? 2 : 1
+    const k = (s.boost ? 2 : 1) * (s.gun === 'domino' ? 1 + Math.min(5, s.chain) * 0.24 : 1)
     const shatter = s.gun === 'rime' && target.ice > 0
     damage(s, target, k * (critical ? spec.bonus : spec.dmg) * (shatter ? 3 : 1))
+    if (spec.perk) relicHit(s, target, k)
     if (s.gun === 'rime') {
       if (shatter) {
         s.emit('shatter', target)
@@ -768,9 +932,23 @@ export function shoot(s, o, d) {
 }
 // The simulation owns the prize and the cue timing, even if the player walks away.
 export const clicks = [0.58, 0.75, 0.93, 1.13, 1.36, 1.62, 1.92, 2.26, drawTime]
+export function grabPrize(s, side) {
+  const r = s.roll
+  if (!s.manualMagazines || s.mode !== 'playing' || r?.phase !== 'ready' || !r.offer || !r.near?.[side])
+    return false
+  r.phase = 'held'
+  r.side = side
+  r.age = 0
+  s.emit('catch', r.offer)
+  return true
+}
+export function releasePrize(s) {
+  if (s.mode !== 'playing' || s.roll?.phase !== 'held') return
+  collectPrize(s)
+}
 function collectPrize(s) {
   const r = s.roll
-  if (r.phase !== 'ready') return
+  if (r.phase !== 'ready' && r.phase !== 'held') return
   r.phase = 'collect'
   r.age = 0
   s.emit('claim', boxPosition(r.key))
@@ -790,10 +968,13 @@ function tickBox(s, dt) {
       s.emit('reward', boxPosition(r.key))
     }
   } else if (r.phase === 'ready') {
-    if (r.age >= 1.8) collectPrize(s)
-  } else if (r.age >= collectTime) {
+    if (r.age >= (s.manualMagazines ? 18 : 1.8)) collectPrize(s)
+  } else if (r.phase === 'held') {
+    return
+  } else if (r.age >= (r.side ? 0.26 : collectTime)) {
     acquire(s, r.id)
     s.emit('slam', boxPosition(r.key))
+    s.frightIn = Math.min(s.frightIn, 1.5 + s.random() * 3)
     s.roll = null
   }
 }
@@ -846,11 +1027,94 @@ function tickHaunt(s, dt) {
     s.emit('whisper', h)
   }
 }
+// A world-space apparition never enters the target list or takes control of
+// the camera. Pick a clear lane at the start of the wind-up and commit to it.
+function tickFright(s, dt) {
+  if (!s.jumps || s.rest || s.effects.freeze || s.warning || s.haunt || s.roll) {
+    if (s.fright) {
+      s.fright = null
+      s.frightIn = 3 + s.random() * 2
+    }
+    return
+  }
+  if (!s.fright) {
+    if ((s.frightIn -= dt) > 0) return
+    if (s.mobs.some((m) => dist(s.p, m) < 1.95)) {
+      s.frightIn = 1.1
+      return
+    }
+    const forward = Math.atan2(s.view.x, -s.view.z)
+    const side = s.random() < 0.5 ? 1 : -1
+    const kind = (s.frightKind + 1 + Math.floor(s.random() * 2)) % 3
+    for (const angle of [side * 0.35, -side * 0.35, 0, side * 0.74, -side * 0.74]) {
+      const theta = forward + angle,
+        fx = Math.sin(theta),
+        fz = -Math.cos(theta)
+      const x = s.p.x + 3.12 * fx,
+        z = s.p.z + 3.12 * fz
+      if (x < -6.6 || x > 19.6 || z < -17.6 || z > 20.6 || !clear(s, s.p, { x, z }, 0.17)) continue
+      s.frightKind = kind
+      s.fright = {
+        x,
+        z,
+        fromX: x,
+        fromZ: z,
+        fx,
+        fz,
+        side,
+        kind,
+        age: -0.33 - s.random() * 0.56,
+        burst: false,
+        id: Math.floor(s.random() * 4),
+        angle: Math.atan2(-fx, -fz),
+        scale: 1,
+        fast: true,
+        flash: 0,
+        stun: 0,
+        stride: 0,
+        attack: 0,
+        lift: 0,
+      }
+      s.emit('foreboding', s.fright)
+      return
+    }
+    s.frightIn = 1.4
+    return
+  }
+  const m = s.fright
+  m.age += dt
+  if (m.age < 0) return
+  const t = m.age,
+    u = clamp(t / 0.49, 0, 1),
+    p = u * u * (3 - 2 * u)
+  const across =
+    m.kind === 1 ? m.side * (1.06 - 1.4 * p) : m.kind === 0 ? m.side * 0.21 * Math.sin(p * Math.PI) : 0
+  const drift = 1.99 * p
+  m.x = m.fromX - drift * m.fx - m.fz * across
+  m.z = m.fromZ - drift * m.fz + m.fx * across
+  m.angle = Math.atan2(s.p.x - m.x, s.p.z - m.z)
+  const range = dist(s.p, m)
+  if (t > 1.09 || range < 1.02 || range > 5.6 || !clear(s, s.p, m, 0.05)) {
+    s.fright = null
+    s.frightIn = 4.2 + s.random() * 5.3
+    return
+  }
+  if (!m.burst && t > 0.13) {
+    m.burst = true
+    s.emit('jolt', m)
+  }
+  m.lift = m.kind === 2 ? 2.85 * (1 - p) ** 2 : m.kind === 0 ? -1.48 * (1 - p) : 0
+  m.stride = drift * 4.6
+  m.attack = 1.65 - t
+  m.fade = clamp((t - 0.77) / 0.32, 0, 1)
+}
 export function tick(s, dt) {
   if (s.mode !== 'playing') return
   s.time += dt
-  for (const effect of ['shards', 'drain']) if (s[effect] && (s[effect].left -= dt) <= 0) s[effect] = null
+  for (const effect of ['shards', 'drain', 'relicBurst'])
+    if (s[effect] && (s[effect].left -= dt) <= 0) s[effect] = null
   loot(s, dt)
+  delayedEffects(s, dt)
   for (const k of ['pulseFx', 'streakTime', 'pointsTime', 'arcTime']) s[k] = Math.max(0, s[k] - dt)
   if (!s.streakTime) s.chain = 0
   if (s.blastZone && (s.blastZone.left -= dt) <= 0) s.blastZone = null
@@ -869,8 +1133,9 @@ export function tick(s, dt) {
   for (const k of ['fire', 'blast', 'dark', 'warp', 'shock', 'hit', 'hurt', 'timer'])
     s[k] = Math.max(0, s[k] - dt)
   tickBox(s, dt)
-  if (!s.roll && !s.rest && !s.effects.freeze && (s.scare -= dt) <= 0) {
-    s.scare = 21 + s.random() * 12
+  tickFright(s, dt)
+  if (!s.fright && !s.roll && !s.rest && !s.effects.freeze && (s.scare -= dt) <= 0) {
+    s.scare = 15 + s.random() * 11
     startHaunt(s)
   }
   if (s.haunt) tickHaunt(s, dt)

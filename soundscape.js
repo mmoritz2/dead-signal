@@ -1,5 +1,5 @@
 import { cues } from './cues.js'
-import { room } from './survival.js'
+import { room, guns } from './survival.js'
 
 let mix
 export const audioState = () => mix?.state() || { loaded: false }
@@ -34,6 +34,7 @@ export function createMix(ctx, out) {
   const tracked = new Set(),
     previous = {},
     counts = {}
+  let hushUntil = 0
   let bank,
     serial = 0,
     session,
@@ -98,7 +99,46 @@ export function createMix(ctx, out) {
   function play(key, p) {
     if (!bank) return false
     const now = ctx.currentTime
+    if (guns[key]?.perk) {
+      const f = 0.945 + 0.11 * Math.random()
+      clip(key, 0.53, null, f)
+      if (key === 'midnight' || key === 'vesper')
+        clip('bell', 0.071, null, key === 'midnight' ? 0.51 : 1.53, 0.082)
+      return true
+    }
     switch (key) {
+      case 'catch':
+        clip('snap', 0.4, p, 1.08)
+        return clip('bell', 0.14, null, 1.89, 0.05)
+      case 'repeat':
+        return clip('echo', 0.25, p, 0.84)
+      case 'coin':
+        clip('snap', 0.21, p, 1.8)
+        return clip('bell', 0.18, null, 2.35, 0.08)
+      case 'chime':
+        clip('bell', 0.31, null, 0.55)
+        return clip('murmur', 0.19, p, 1.25)
+      case 'foreboding':
+        // Make space for the movement cue before the sudden entrance.
+        hushUntil = now + 1.4
+        ambience.gain.setTargetAtTime(0.04, now, 0.048)
+        clip('murmur', 0.34, p, 1.24)
+        return clip('scrape', 0.13, p, 1.56, 0.1)
+      case 'jolt':
+        clip('shriek', 0.67, p, p.kind === 0 ? 0.86 : p.kind === 1 ? 1.14 : 1)
+        clip('crash', 0.35, p, 0.83 + 0.09 * p.kind, p.kind === 2 ? 0.29 : 0.042)
+        clip('thud', 0.33, null, 0.67, 0.19)
+        return true
+      case 'grasp':
+      case 'magazine':
+        return clip('snap', 0.22, null, 0.76, 0, -0.19)
+      case 'insert':
+      case 'eject':
+        clip('snap', 0.32, null, key === 'insert' ? 1 : 0.84, 0.018)
+        return false
+      case 'clatter':
+        return clip('crash', 0.16, p, 1.56)
+
       case 'draw':
         clip('lock', 0.47, p, 0.81)
         clip('lock', 0.38, p, 1.12, 0.092)
@@ -119,6 +159,7 @@ export function createMix(ctx, out) {
         return clip('lock', 0.53, p, 0.67)
       case 'veil':
         clip('lock', 0.41, null, 0.56)
+        clip('murmur', 0.33, p, 0.91)
         clip('veil', 0.54, p, vary())
         clip('breath', 0.24, p, 0.74, 0.64)
         return true
@@ -177,6 +218,7 @@ export function createMix(ctx, out) {
       nextMoan = 3.6
       nextCreak = 6
       session = s
+      hushUntil = 0
       walking = foot = beat = 0
       x = s.p.x
       z = s.p.z
@@ -219,6 +261,7 @@ export function createMix(ctx, out) {
     }
     const danger = Math.max(0, 1 - range / 7),
       urgent = s.hp < 40 || s.dark
+    if (ctx.currentTime < hushUntil) return
     ambience.gain.setTargetAtTime(s.dark ? 0.16 : s.roll ? 0.42 : 0.87, ctx.currentTime, 0.18)
     nextBeat = t + 0.83 - 0.29 * danger - (urgent ? 0.13 : 0)
     if (bank && t >= nextRail && !s.roll && !s.dark) {
@@ -226,7 +269,10 @@ export function createMix(ctx, out) {
       nextRail = t + 14 + Math.random() * 16
     }
     if (t > nextCreak && !s.roll && !s.dark) {
-      clip('hinge', 0.153, null, 0.39 + Math.random() * 0.31, 0, Math.random() < 0.5 ? -0.8 : 0.8)
+      const sign = Math.random() < 0.5 ? -1 : 1
+      const behind = { x: x - dir.x * 1.9 - dir.z * sign * 1.8, z: z - dir.z * 1.9 + dir.x * sign * 1.8 }
+      clip(hall ? 'scrape' : 'hinge', 0.16, behind, hall ? vary() : 0.54)
+      if (s.jumps) clip('murmur', 0.19, behind, vary(), 0.68)
       nextCreak = t + 8 + Math.random() * 8
     }
     if (s.effects.freeze || s.rest) return
