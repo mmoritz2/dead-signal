@@ -3,6 +3,108 @@ import { Batch, lit, neon, group, mesh, gradient } from './geometry.js'
 
 const { sin, cos, abs, PI, exp, max, min } = Math
 const smooth = (x, a, b) => T.MathUtils.smoothstep(x, a, b)
+// Solve a bent two-segment limb in the parent's coordinates. The pole
+// swings elbows out and knees forward while the planted hand stays put.
+const downAxis = new T.Vector3(0, -1, 0),
+  ankle = new T.Vector3(),
+  pole = new T.Vector3(),
+  join = new T.Vector3(),
+  axis = new T.Vector3(),
+  inverse = new T.Quaternion()
+function reachSurface(upper, lower, length, endLength, x, y, z, side, arm, body) {
+  const target = ankle.set(x, y, z)
+  pole.set(side, arm ? 0.33 : -0.45, arm ? -0.72 : 0.76)
+  if (body) {
+    inverse.copy(body.quaternion).invert()
+    target.applyQuaternion(inverse)
+    pole.applyQuaternion(inverse)
+  }
+  target.sub(upper.position)
+  const d = max(0.05, target.length())
+  axis.copy(target).multiplyScalar(1 / d)
+  pole.addScaledVector(axis, -axis.dot(pole)).normalize()
+  const along = min(length, (length * length - endLength * endLength + d * d) / (2 * d))
+  join
+    .copy(axis)
+    .multiplyScalar(along)
+    .addScaledVector(pole, Math.sqrt(max(0, length * length - along * along)))
+  upper.quaternion.setFromUnitVectors(downAxis, axis.copy(join).normalize())
+  target.sub(join).normalize().applyQuaternion(inverse.copy(upper.quaternion).invert())
+  lower.quaternion.setFromUnitVectors(downAxis, target)
+}
+function crawlPose(rig, m, time, eye) {
+  const { root, hips, body, head, limbs } = rig
+  const h = m.hunt,
+    wall = !!h.side
+  const wave = sin(m.stride),
+    breathing = sin(time * 6 + m.id)
+  const gait = h.phase === 'crawl' ? 1 : h.phase === 'coil' ? 1 - h.coil : 0
+  const coil = h.coil,
+    air = h.reach,
+    prone = h.prone
+  root.position.y = m.y
+  root.rotation.set(0, m.angle, h.roll, 'YXZ')
+  hips.position.set(0, 0, 0)
+  hips.rotation.set(0, 0, 0)
+  body.rotation.set(
+    0.22 + 1.2 * prone - 0.24 * coil + 0.036 * breathing,
+    0.14 * wave * gait,
+    0.06 * cos(m.stride) * gait,
+  )
+  head.position.y = 0.7 - 0.03 * coil
+  const dx = eye.x - m.x,
+    dz = eye.z - m.z
+  const outward = dx * cos(m.angle) - dz * sin(m.angle),
+    along = dx * sin(m.angle) + dz * cos(m.angle)
+  const side = outward * cos(h.roll) + (eye.y - m.y) * sin(h.roll)
+  const above = (eye.y - m.y) * cos(h.roll) - outward * sin(h.roll)
+  head.rotation.set(
+    -body.rotation.x -
+      T.MathUtils.clamp(Math.atan2(above, Math.hypot(side, along)), -0.75, 1.15) * min(1, prone + air),
+    T.MathUtils.clamp(Math.atan2(side, max(0.55, along)), -0.89, 0.89) - body.rotation.y,
+    (wall ? 0.16 : -0.18) * prone + 0.04 * breathing,
+  )
+  head.morphTargetInfluences[0] = min(1, 0.35 + 0.16 * breathing + coil + air)
+  // Once airborne, the feet tuck under the pelvis instead of continuing
+  // to reach for a ceiling that's now metres away.
+  const recovery = h.phase === 'recover' ? smooth(h.clock, 0, 0.48) : 0
+  const floor =
+    (h.phase === 'recover' ? m.y : h.phase === 'leap' ? 0.469 : wall ? 0.485 : h.base - m.y) / m.scale
+  for (const { a, arm, elbow, thigh, shin, boot } of limbs) {
+    const cycle = (m.stride / (2 * PI) + (a === 1 ? 0.5 : 0)) % 1
+    const swing = cycle > 0.5
+    const advance = (swing ? smooth(cycle, 0.5, 1) - 0.5 : 0.5 - 2 * cycle) * 0.49 * gait
+    const lift = abs(sin(cycle * 2 * PI)) * 0.158 * gait
+    const feet = 1 - prone
+    const tuck = air * (a === 1 ? 0.23 : 0.075)
+    reachSurface(
+      thigh,
+      shin,
+      0.435,
+      0.374,
+      a * (0.13 + 0.27 * prone + 0.048 * air),
+      -floor + 0.106 + (!swing ? lift : 0) + tuck,
+      (-0.4 - advance + 0.23 * coil) * prone + a * 0.205 * air,
+      a,
+      false,
+    )
+    boot.position.set(0, 0, 0)
+    arm.position.y = 0.47
+    reachSurface(
+      arm,
+      elbow,
+      0.316,
+      0.433,
+      a * (0.3 + 0.18 * prone - 0.064 * air),
+      (-floor + 0.012 + (swing ? lift : 0)) * prone + feet * 0.28 + air * (0.23 + a * 0.18) - 0.44 * recovery,
+      0.68 + advance * prone - 0.33 * coil + air * 0.29 - 0.41 * recovery,
+      a,
+      true,
+      body,
+    )
+    elbow.morphTargetInfluences[0] = 0.03 + 0.57 * coil + 0.22 * air
+  }
+}
 const bell = (x, y) => exp(-x * x - y * y)
 
 // Append indexed rings to a single mesh. All coordinates are in metres.
@@ -499,21 +601,24 @@ function addRim(shader) {
     '#include <opaque_fragment>',
     `
     float rim = pow(1.0-saturate(dot(normal,normalize(vViewPosition))),3.0);
-    outgoingLight += rim*vec3(.042,.145,.17)*smoothstep(-.15,.7,normal.y+.26);
+    outgoingLight += rim*vec3(.014,.044,.058)*smoothstep(-.15,.7,normal.y+.26);
     #include <opaque_fragment>
   `,
   )
 }
 function eyeLight(material, id) {
   const [l, r, y] = landmarks[id]
-  const power = { value: 1 }
+  const power = { value: 1 },
+    tint = { value: new T.Color(0xffffff) }
+  power.tint = tint.value
   material.customProgramCacheKey = () => 'revenant'
   material.onBeforeCompile = (shader) => {
     addRim(shader)
     shader.uniforms.eyes = { value: new T.Vector3(l, r, y) }
     shader.uniforms.glare = power
+    shader.uniforms.irisTint = tint
     shader.fragmentShader =
-      'uniform vec3 eyes; uniform float glare;\n' +
+      'uniform vec3 eyes; uniform float glare; uniform vec3 irisTint;\n' +
       shader.fragmentShader.replace(
         '#include <emissivemap_fragment>',
         `
@@ -522,7 +627,7 @@ function eyeLight(material, id) {
        float d2 = dot(dist,dist);
        float rimIris=exp(-.012*pow(abs(sqrt(d2)-11.),2.));
        vec2 pearl=dist-vec2(6.,-6.);
-       totalEmissiveRadiance += glare*(vec3(.115,.165,.165)*rimIris+
+       totalEmissiveRadiance += irisTint*glare*(vec3(.115,.165,.165)*rimIris+
            vec3(.91,.96,.83)*exp(-.092*dot(pearl,pearl))+
            vec3(.08,.107,.074)*exp(-.0017*d2));
       `,
@@ -610,6 +715,9 @@ export function infected(scene, faces, tatters) {
       limbs.push({ a, thigh, shin, boot, arm, elbow })
     }
 
+    root.traverse((obj) => {
+      if (obj.isMesh) obj.castShadow = obj.receiveShadow = true
+    })
     return { id, root, body, hips, head, limbs, skin, fabric, eyes, chest }
   }
 
@@ -625,7 +733,7 @@ export function infected(scene, faces, tatters) {
       }
     for (const m of all) {
       if (!active.has(m)) {
-        const id = m.boss ? 3 : [0, 2, 1, 3][m.id % 4]
+        const id = m.breed ? (m.breed === 'Skitter' ? 2 : 0) : m.boss ? 3 : [0, 2, 1, 3][m.id % 4]
         active.set(m, pools[id].pop() || model(id))
       }
       const rig = active.get(m)
@@ -643,7 +751,7 @@ export function infected(scene, faces, tatters) {
         nightmare ? m.lift + Math.min(0.31, Math.max(-0.48, eye.y - 1.49)) * 0.92 - vanish ** 2 * 1.87 : 0,
         m.z,
       )
-      root.rotation.y = m.angle
+      root.rotation.set(0, m.angle, 0, 'YXZ')
       root.scale.set(m.scale * (1 - 0.73 * vanish), m.scale, m.scale)
       const range = Math.hypot(eye.x - m.x, eye.z - m.z)
       head.geometry = heads[id][range > 4.2 * m.scale ? 1 : 0]
@@ -750,75 +858,81 @@ export function infected(scene, faces, tatters) {
           body.rotation.x += 0.42 * (1 - smooth(m.age, 0.18, 0.5))
         }
       } else head.scale.y = 1
-      shade(m, 0, -0.18, 1.35, 2.44)
+      if (!m.hunt || m.hunt.phase === 'recover') shade(m, 0, -0.18, 1.35, 2.44)
       const breadth = m.heavy ? 1.24 : id === 1 ? 0.85 : id === 3 ? 0.93 : 1
       body.scale.x = breadth
       head.scale.x = (m.heavy ? 1.07 : 1) / breadth
-      for (const { arm, elbow, thigh, shin, boot, a } of limbs) {
-        // Derive hip and knee angles from a planted foot and a lifted return arc.
-        const p = (m.stride / (2 * PI) + (a > 0 ? 0.5 : 0)) % 1
-        const limbLength = m.fast ? 1.52 : m.heavy ? 1.14 : 1.23
-        const drag = a === favor ? limp : 0
-        const swing = smooth(p, 0.5, 1)
-        const z = (p < 0.5 ? 0.25 - p : swing * 0.5 - 0.25) * limbLength * walk + 0.092 * a * (1 - walk)
-        const lift = p > 0.5 ? sin((p - 0.5) * 2 * PI) * (0.103 + 0.071 * run - 0.107 * drag) * walk : 0
-        const y = height - 0.104 - lift
-        const len = Math.hypot(y, z)
-        const upper = 0.435,
-          lower = 0.374
-        const bend = Math.acos(min(1, (len * len + upper ** 2 - lower ** 2) / (2 * upper * len)))
-        thigh.rotation.set(
-          (-Math.atan2(z, y) - bend) * (1 - fall) - 0.25 * fall,
-          a * 0.054 + 0.28 * turn,
-          a * (0.048 + 0.25 * fall) - shift * 0.94,
-        )
-        shin.rotation.x =
-          (bend + Math.asin((upper * sin(bend)) / lower)) * (1 - fall) + 0.34 * fall + 0.56 * fold
-        // Rotate about the ankle so the sole is flat during the planted phase.
-        const flex = (boot.rotation.x =
-          -(thigh.rotation.x + shin.rotation.x) * (1 - fall) + lift * (1.65 + drag * 1.86))
-        boot.position.set(0, lower * (cos(flex) - 1), lower * sin(flex))
-        if (fall < 0.6) shade(m, a * 0.136 + 0.026 * wave, z + 0.04, 0.46 + lift, 0.73 + lift)
-        const lead = a === favor
-        const reachWeight = 1 - reach
-        const loose = lead ? 0.4 + 0.13 * id : 0.17 + 0.04 * id
-        const raise = loose + reachWeight * (lead ? 0.73 : 0.46)
-        const drive = -a * (0.48 + 0.31 * run) * cos(m.stride - 0.28) * walk
-        const lurch = stumble * (lead ? 0.51 : -0.15)
-        arm.position.y = 0.471 + 0.017 * a * wave + 0.034 * wind + 0.014 * twitch
-        arm.rotation.set(
-          -raise +
-            drive +
-            0.083 * breath +
-            0.95 * slump -
-            lurch -
-            wind * (lead ? 0.93 : -0.16) -
-            strike * (lead ? 0.54 : 1.04) +
-            fall * 0.71,
-          -a * (0.13 + 0.09 * sway + 0.16 * strike + 0.115 * shudder),
-          a * (0.145 + 0.09 * breath + 0.36 * wind + 0.52 * fall + 0.085 * load) + 0.164 * turn,
-        )
-        elbow.rotation.set(
-          -0.43 -
-            0.31 * run +
-            0.19 * drive -
-            0.135 * breath -
-            0.18 * twitch -
-            0.36 * wind +
-            0.34 * strike -
-            0.18 * fold,
-          a * (0.21 * breath + 0.29 * wind + 0.09 * shudder),
-          -a * (0.124 + 0.21 * wind),
-        )
-        elbow.morphTargetInfluences[0] = T.MathUtils.clamp(
-          0.44 + 0.31 * sin(time * 2.4 + seed + a) + 0.35 * wind - 0.64 * strike + 0.23 * twitch,
-          0,
-          1,
-        )
-      }
+      if (m.hunt) crawlPose(rig, m, time, eye)
+      else
+        for (const { arm, elbow, thigh, shin, boot, a } of limbs) {
+          // Derive hip and knee angles from a planted foot and a lifted return arc.
+          const p = (m.stride / (2 * PI) + (a > 0 ? 0.5 : 0)) % 1
+          const limbLength = m.fast ? 1.52 : m.heavy ? 1.14 : 1.23
+          const drag = a === favor ? limp : 0
+          const swing = smooth(p, 0.5, 1)
+          const z = (p < 0.5 ? 0.25 - p : swing * 0.5 - 0.25) * limbLength * walk + 0.092 * a * (1 - walk)
+          const lift = p > 0.5 ? sin((p - 0.5) * 2 * PI) * (0.103 + 0.071 * run - 0.107 * drag) * walk : 0
+          const y = height - 0.104 - lift
+          const len = Math.hypot(y, z)
+          const upper = 0.435,
+            lower = 0.374
+          const bend = Math.acos(min(1, (len * len + upper ** 2 - lower ** 2) / (2 * upper * len)))
+          thigh.rotation.set(
+            (-Math.atan2(z, y) - bend) * (1 - fall) - 0.25 * fall,
+            a * 0.054 + 0.28 * turn,
+            a * (0.048 + 0.25 * fall) - shift * 0.94,
+          )
+          shin.rotation.set(0, 0, 0)
+          shin.rotation.x =
+            (bend + Math.asin((upper * sin(bend)) / lower)) * (1 - fall) + 0.34 * fall + 0.56 * fold
+          // Rotate about the ankle so the sole is flat during the planted phase.
+          const flex = (boot.rotation.x =
+            -(thigh.rotation.x + shin.rotation.x) * (1 - fall) + lift * (1.65 + drag * 1.86))
+          boot.position.set(0, lower * (cos(flex) - 1), lower * sin(flex))
+          if (fall < 0.6) shade(m, a * 0.136 + 0.026 * wave, z + 0.04, 0.46 + lift, 0.73 + lift)
+          const lead = a === favor
+          const reachWeight = 1 - reach
+          const loose = lead ? 0.4 + 0.13 * id : 0.17 + 0.04 * id
+          const raise = loose + reachWeight * (lead ? 0.73 : 0.46)
+          const drive = -a * (0.48 + 0.31 * run) * cos(m.stride - 0.28) * walk
+          const lurch = stumble * (lead ? 0.51 : -0.15)
+          arm.position.y = 0.471 + 0.017 * a * wave + 0.034 * wind + 0.014 * twitch
+          arm.rotation.set(
+            -raise +
+              drive +
+              0.083 * breath +
+              0.95 * slump -
+              lurch -
+              wind * (lead ? 0.93 : -0.16) -
+              strike * (lead ? 0.54 : 1.04) +
+              fall * 0.71,
+            -a * (0.13 + 0.09 * sway + 0.16 * strike + 0.115 * shudder),
+            a * (0.145 + 0.09 * breath + 0.36 * wind + 0.52 * fall + 0.085 * load) + 0.164 * turn,
+          )
+          elbow.rotation.set(
+            -0.43 -
+              0.31 * run +
+              0.19 * drive -
+              0.135 * breath -
+              0.18 * twitch -
+              0.36 * wind +
+              0.34 * strike -
+              0.18 * fold,
+            a * (0.21 * breath + 0.29 * wind + 0.09 * shudder),
+            -a * (0.124 + 0.21 * wind),
+          )
+          elbow.morphTargetInfluences[0] = T.MathUtils.clamp(
+            0.44 + 0.31 * sin(time * 2.4 + seed + a) + 0.35 * wind - 0.64 * strike + 0.23 * twitch,
+            0,
+            1,
+          )
+        }
       fabric.color.setHex(
         m.boss ? 0xb8553f : m.heavy ? 0xeaaa77 : m.fast ? 0xe18771 : id === 3 ? 0xaea099 : 0xffffff,
       )
+      const ceiling = m.breed === 'Skitter'
+      skin.color.setHex(ceiling ? 0xc8eadc : m.breed ? 0xf1c3ab : 0xffffff)
+      if (m.breed) fabric.color.setHex(ceiling ? 0xacbfbb : 0xce8861)
       for (const mat of [skin, fabric]) {
         mat.emissive.setRGB(m.flash * 1.45, m.flash * 0.29, m.flash * 0.1)
         if (nightmare) {
@@ -826,10 +940,17 @@ export function infected(scene, faces, tatters) {
           if (m.kind === 2) mat.emissive.setRGB(0.004, 0.011, gleam)
           else mat.emissive.setRGB(gleam, 0.003, 0.001)
         }
+        if (m.breed && !fall) {
+          const v = (m.hunt?.exposure || 0) * 0.043 + (m.hunt?.coil || 0) * 0.012 + 0.003
+          if (ceiling) mat.emissive.addScalar(v * 0.38)
+          else mat.emissive.r += v
+        }
         if (m.burning > 0) mat.emissive.setRGB(0.29 + 0.09 * sin(time * 19), 0.034, 0.003)
         if ((s.effects.freeze || m.ice) && !fall) mat.emissive.setRGB(0.03, 0.23, 0.36)
       }
+      eyes.tint.setHex(ceiling ? 0x86ffdb : m.breed ? 0xff7645 : 0xffffff)
       eyes.value =
+        (m.breed ? 1.75 : 0) * (1 - fall) +
         (nightmare ? 0.63 : 0) +
         (1 - fall) * (0.39 + 0.09 * breath + 0.7 * wind + (m.heavy ? 0.62 : 0) + min(0.58, range * 0.09))
     }

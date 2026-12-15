@@ -1,3 +1,5 @@
+import { bodyCamera } from './bodycam.js'
+import { flashlight } from './flashlight.js'
 import { encounters } from './encounters.js'
 import * as T from './assets/three.module.min.js'
 import { $, pad, prefs, show, save } from './menu.js'
@@ -19,6 +21,7 @@ rig.add(cam)
 let stalker,
   actionFX,
   renderer,
+  cameraFX,
   s,
   session,
   stage,
@@ -70,6 +73,8 @@ function billboard(w, h, width, height) {
     m.visible = !!lines
     if (!lines) return
     m.position.set(x, y, z)
+    // Follow the headset's up vector when looking straight up or down.
+    m.up.set(0, 1, 0).applyQuaternion(cam.getWorldQuaternion(new T.Quaternion()))
     m.lookAt(eye)
     const key = lines.join('|')
     if (key === m.name) return
@@ -105,19 +110,26 @@ async function init() {
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  cameraFX = bodyCamera(renderer)
   renderer.xr.enabled = true
   renderer.xr.setReferenceSpaceType('local-floor')
   resize()
   film.colorSpace = T.SRGBColorSpace
   stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces)
+  // The architecture is already batched by material. Only opaque scenery
+  // casts a flashlight shadow. Keep controller props clear of the beam.
+  scene.traverse((obj) => {
+    if (obj.isMesh && obj.material.isMeshPhongMaterial && !obj.material.transparent)
+      obj.castShadow = obj.receiveShadow = true
+  })
   crowd = infected(scene, faces, tatters)
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
   held = handling(scene, device, outfit)
-  torch = new T.SpotLight(0xfff1da, 39, 20, 0.36, 0.83, 1.45)
+  torch = flashlight(scene, renderer, outfit)
   flash = new T.PointLight(0xffb66a, 0, 3)
-  scene.add(torch, torch.target, flash)
+  scene.add(flash)
   shock = mesh(
     scene,
     new T.TorusGeometry(1, 0.019, 6, 80),
@@ -223,8 +235,10 @@ const ready = () => (building ??= init())
 function reset() {
   s = G.create(emit)
   s.manualMagazines = !!session
+  s.light = session ? 'wrist' : 'head'
   s.jumps = prefs.jumps
   held.reset(s)
+  cameraFX.reset()
   yaw = pitch = vx = vz = 0
   trigger = false
   keys.clear()
@@ -313,6 +327,12 @@ $('vr').onclick = async () => {
     )
   }
 }
+function switchLight() {
+  if (!playing()) return
+  s.light = s.light === 'wrist' ? 'head' : s.light === 'head' ? 'off' : session ? 'wrist' : 'head'
+  sound('switch')
+  if (session) hands.right?.source.gamepad?.hapticActuators?.[0]?.pulse(0.18, 44)
+}
 function resume() {
   if (!s) return
   if (s.mode !== 'paused') {
@@ -363,7 +383,7 @@ function status() {
       s.bosses +
       ' bosses</p>' +
       (s.mode === 'paused'
-        ? '<p>Move with WASD. Hold right mouse and drag to look. Left-click to fire. Q turns 180°. E interacts. R reloads. Space triggers a shockwave.</p>'
+        ? '<p>Move with WASD. Hold right mouse and drag to look. Left-click to fire. L toggles your flashlight. C switches the body camera. Q turns 180°. E interacts. R reloads. Space triggers a shockwave.</p>'
         : ''),
     [
       [s.mode === 'paused' ? 'Resume' : 'Play again', resume],
@@ -386,6 +406,11 @@ addEventListener('keydown', (e) => {
   }
   if (!playing()) return
   keys.add(e.code)
+  if (e.code === 'KeyL') switchLight()
+  if (e.code === 'KeyC') {
+    prefs.bodycam = !prefs.bodycam
+    save()
+  }
   if (e.code === 'Enter') G.rush(s)
   if (e.code === 'KeyX') G.swap(s)
   if (e.code === 'KeyQ') {
@@ -453,7 +478,10 @@ function emit(type, p) {
     delta.normalize().dot(V().crossVectors(forward, up)),
     p,
   )
-  if (['jolt', 'screech', 'glass', 'sitUp', 'congregation', 'drawer'].includes(type) && session) {
+  if (
+    ['jolt', 'screech', 'glass', 'sitUp', 'congregation', 'drawer', 'dive', 'landing'].includes(type) &&
+    session
+  ) {
     for (const controller of Object.values(hands))
       controller.source.gamepad?.hapticActuators?.[0]?.pulse(0.39, 88)
   }
@@ -516,6 +544,9 @@ function input() {
     const swap = left?.buttons[4]?.pressed
     if (swap && !hands.left.buttons[4] && playing()) G.swap(s)
     if (hands.left) hands.left.buttons[4] = swap
+    const click = right?.buttons[3]?.pressed
+    if (click && !hands.right.buttons[3]) switchLight()
+    if (hands.right) hands.right.buttons[3] = click
     const back = right?.buttons[5]?.pressed
     if (back && !hands.right.buttons[5]) {
       if (playing()) pause()
@@ -547,6 +578,7 @@ function step(dt) {
 }
 function draw() {
   if (!s) return
+  const drift = session ? 0 : cameraFX.pose(cam, s, yaw, walking, prefs.bodycam)
   pose()
   status()
   if (prefs.best < s.round || prefs.high < s.score) {
@@ -571,7 +603,8 @@ function draw() {
     obj.translateX(0.17)
     obj.translateY(-0.17 - charge * 0.09 + Math.sin(t * 2) * 0.003)
     obj.translateZ(-0.385)
-    obj.rotateY(0.16)
+    obj.rotateY(0.16 - drift)
+    obj.rotateZ(drift * 0.55)
     obj.rotateX(0.106)
   }
   const contact = G.trace(s, origin, ray)
@@ -587,10 +620,7 @@ function draw() {
   obj.rotateX(kick * 0.74 - charge * (session ? 0.23 : 0.85))
   device.update(s, recoil, charge)
   held.draw(s, hands, trigger)
-  torch.intensity = s.dark ? 47 : 31
-  torch.position.copy(eye).addScaledVector(forward, -2.72)
-  torch.position.y += 0.34
-  torch.target.position.copy(eye).add(forward)
+  torch(s, hands, held, eye, forward, cam)
   flash.position.copy(obj.localToWorld(device.tip()))
   flash.intensity = recoil * 6
   if (s.visitor && !recoil) {
@@ -609,6 +639,12 @@ function draw() {
     )
     flash.color.setHex(m.kind === 2 ? 0x8bbaff : m.kind === 1 ? 0xff542e : 0xffad67)
     flash.intensity = 0.94 * Math.sin(Math.min(1, m.age / 1.09) * Math.PI) ** 2
+  } else if (!recoil) {
+    // A little reflected light from the wrist lamp keeps the gloves readable.
+    flash.position.copy(eye).addScaledVector(forward, 0.08)
+    flash.position.y += 0.17
+    flash.color.setHex(s.light === 'off' ? 0x8dbacb : 0xb9d6e3)
+    flash.intensity = s.light === 'off' ? 0.061 : 0.37
   } else flash.color.setHex(0xffb66a)
   if (particles) {
     particles.visible = s.blast > 0
@@ -650,7 +686,11 @@ function draw() {
         ' • ' +
         (Math.abs(angle) > 2.5 ? 'Behind' : angle > 0.4 ? 'Right' : angle < -0.4 ? 'Left' : 'Ahead')
       : ''
-  const vrHint = session ? held.hint(s) : ''
+  const vrHint = session
+    ? s.time < 4 && held.mode === 'free'
+      ? 'Aim light with left hand  •  Click right stick to switch'
+      : held.hint(s)
+    : ''
   const ghostSide =
     s.haunt && ((s.haunt.z - s.p.z) * forward.x - (s.haunt.x - s.p.x) * forward.z > 0 ? 'Right' : 'Left')
   const offer = session && s.roll
@@ -660,7 +700,14 @@ function draw() {
       : offer?.phase === 'ready'
         ? (offer.near?.left || offer.near?.right ? 'Squeeze grip • ' : 'Reach for ') + G.guns[offer.id].name
         : ''
-  const crowded = s.mobs.some((m) => Math.hypot(m.x - s.p.x, m.z - s.p.z) < 1.6)
+  const crowded = s.mobs.some((m) => !m.hunt && Math.hypot(m.x - s.p.x, m.z - s.p.z) < 1.6)
+  const overhead = s.mobs.find(
+    (m) => m.hunt?.phase === 'coil' || (m.hunt?.phase === 'crawl' && m.hunt.clock > 1.25 && m.hunt.clock < 3),
+  )
+  const tip =
+    overhead && s.time < 16 && !s.roll && !s.timer && !crowded
+      ? (overhead.hunt.side ? 'On the wall' : 'On the ceiling') + '  •  Hold the light on it'
+      : ''
   const msg =
     (s.visitor?.phase === 'cry' ||
       s.roomShock ||
@@ -682,15 +729,17 @@ function draw() {
                   : 'Face the ghost  •  ' + ghostSide) + '   /   +100 scrap'
               : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
                 ? vrHint
-                : s.timer
-                  ? s.msg
-                  : a && (!G.boxes[a.key] || s.time >= 5 || s.draws)
-                    ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
-                    : vrHint ||
-                      locate ||
-                      (!session && s.time < 5 && !s.kills
-                        ? 'Left click • Fire  /  Right drag • Look  /  Q • 180°'
-                        : '')
+                : tip
+                  ? tip
+                  : s.timer
+                    ? s.msg
+                    : a && (!G.boxes[a.key] || s.time >= 5 || s.draws)
+                      ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
+                      : vrHint ||
+                        locate ||
+                        (!session && s.time < 5 && !s.kills
+                          ? 'Left click • Fire  /  Right drag • Look  /  L • Light'
+                          : '')
   const round = 'ROUND ' + pad(s.round),
     ammo = s.effects.surge ? '∞' : s.reload ? 'RELOADING' : pad(s.ammo) + ' / ' + s.capacity,
     wave = s.shock ? 'PULSE ' + Math.ceil(s.shock) + 's' : 'PULSE READY'
@@ -722,7 +771,13 @@ function draw() {
       ...loc.toArray(),
       playing() && !['carrying', 'removing', 'seating'].includes(held.mode)
         ? [
-            round + '   ' + s.hp + ' HP   ' + s.scrap + ' SCRAP',
+            round +
+              '   ' +
+              s.hp +
+              ' HP   ' +
+              s.scrap +
+              ' SCRAP   /   ' +
+              (s.beam.mode === 'head' ? 'HEADLAMP' : s.beam.mode === 'off' ? 'LIGHT OFF' : 'WRIST'),
             G.guns[s.gun].name + '  ' + ammo + '    ' + wave,
             boss ? 'Conductor  ' + Math.ceil((boss.hp * 100) / boss.maxHp) + '%' : G.objective(s),
             s.score +
@@ -732,10 +787,13 @@ function draw() {
           ]
         : null,
     )
-    const center = eye.clone().addScaledVector(forward, 1.72)
+    const center = eye
+      .clone()
+      .addScaledVector(forward, 1.72)
+      .addScaledVector(vertical, playing() ? -0.69 : 0)
     panels[1](
       center.x,
-      center.y - (playing() ? 0.69 : 0),
+      center.y,
       center.z,
       playing()
         ? msg
@@ -755,6 +813,11 @@ function draw() {
     panels.forEach((p) => p(0, 0, 0, null))
     $('hud').hidden = !playing()
     $('wound').style.opacity = s.hurt
+    $('hud').classList.toggle('camera', prefs.bodycam)
+    const seconds = Math.floor(t)
+    $('timecode').textContent =
+      pad(Math.floor(seconds / 3600)) + ':' + pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60)
+    $('lamp').textContent = s.light === 'off' ? 'LIGHT OFF' : 'LIGHT ON'
     $('wave').textContent = round
     $('left').textContent = remaining
     $('goal').textContent = G.objective(s)
@@ -786,7 +849,7 @@ function draw() {
     $('charge').innerHTML =
       G.guns[s.gun].name.toUpperCase() + (s.spare ? '   [X]' : '') + '<br><b>' + ammo + '</b><br>' + wave
   }
-  renderer.render(scene, cam)
+  cameraFX.render(scene, cam, s, prefs.bodycam, !!session)
 }
 function update(sec) {
   if (!s) return
@@ -837,6 +900,9 @@ window.render_game_to_text = () =>
           haunt: s.haunt,
           ward: s.ward,
           dark: s.dark,
+          bodycam: session ? 'xr' : prefs.bodycam,
+          flashlight: s.light,
+          beam: s.beam,
           fright: s.fright,
           roomShock: s.roomShock,
           bells: s.bells,
@@ -878,19 +944,24 @@ window.render_game_to_text = () =>
           interaction: G.nearby(s),
           stations: G.stations,
           blocks: s.blocks,
-          infected: s.mobs.map(({ x, z, hp, stun, fast, heavy, attack, boss, stride, angle, pace }) => ({
-            stride,
-            angle,
-            pace,
-            x,
-            z,
-            hp,
-            stun,
-            fast,
-            heavy,
-            attack,
-            boss,
-          })),
+          infected: s.mobs.map(
+            ({ x, z, hp, stun, fast, heavy, attack, boss, stride, angle, pace, breed, y, hunt }) => ({
+              breed,
+              y,
+              hunt,
+              stride,
+              angle,
+              pace,
+              x,
+              z,
+              hp,
+              stun,
+              fast,
+              heavy,
+              attack,
+              boss,
+            }),
+          ),
           calls: renderer.info.render.calls,
           triangles: renderer.info.render.triangles,
         },

@@ -7,11 +7,12 @@ import { Batch, V, texture, neon, lit, group, mesh, gradient } from './geometry.
 import { pillars, crates, stations } from './survival.js'
 // Reflect the fluorescent strips and pillar lamps by intersecting each eye's
 // reflected view ray with their mounting heights. No extra scene render in XR.
-function wetStone(paving, water) {
+function wetStone(paving, water, clock) {
   const light = { value: 1 }
   paving.onBeforeCompile = (shader) => {
     shader.uniforms.puddles = { value: water }
     shader.uniforms.lamps = light
+    shader.uniforms.elapsed = clock
     shader.vertexShader =
       'varying vec3 floorPosition;\n' +
       shader.vertexShader.replace(
@@ -22,7 +23,7 @@ function wetStone(paving, water) {
     `,
       )
     shader.fragmentShader =
-      'varying vec3 floorPosition; uniform sampler2D puddles; uniform float lamps;\n' +
+      'varying vec3 floorPosition; uniform sampler2D puddles; uniform float lamps; uniform float elapsed;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
@@ -32,6 +33,14 @@ function wetStone(paving, water) {
       float rough=smoothstep(.01,.155,wet.g);
       vec2 slope=viewRay.xz/max(.19,-viewRay.y);
       slope+=vec2(wet.b-.09,wet.r-.08)*vec2(.5,1.65);
+      // One ripple per leak, with a weaker second ring and a fading edge.
+      vec2 cell=floor((p+vec2(1.6,3.))/vec2(3.2,6.));
+      vec2 radial=p-cell*vec2(3.2,6.)-vec2(.42,-.9);
+      float phase=fract(elapsed*.75+dot(cell,vec2(.23,.31)));
+      float radius=length(radial);
+      float offset=radius-phase*.46;
+      float ring=sin(offset*126.)*exp(-1320.*offset*offset)*(1.-phase);
+      slope+=radial/max(.05,radius)*.096*ring;
       vec2 fixture=p+4.4*slope;
       vec2 lamp=p+2.25*slope;
       vec2 dist=abs(vec2(fixture.x,mod(fixture.y+3.,6.)-3.));
@@ -41,6 +50,7 @@ function wetStone(paving, water) {
       float pillar=exp(-dot(col*col,vec2(63.,1.65)))*step(abs(lamp.y),8.);
       vec3 spill=vec3(.37,.87,1.)*strip+pillar*(lamp.x<0.?vec3(1.4,.054,.009):vec3(.21,.73,.86));
       outgoingLight *= .49 + rough*.68;
+      outgoingLight += abs(ring)*vec3(.018,.04,.043)*(.24+lamps);
       outgoingLight += lamps*(.064+rough*.54)*spill;
       #include <opaque_fragment>
     `,
@@ -68,7 +78,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
       new T.SpriteMaterial({
         map: lightmap,
         color,
-        opacity,
+        opacity: opacity * 0.245,
         blending: T.AdditiveBlending,
         depthWrite: false,
       }),
@@ -103,11 +113,12 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
     map.anisotropy = 4
     box(solid, black, x, y, z, w + 0.1, h + 0.1, 0.1, angle)
     const display = neon(map)
+    display.color.setScalar(0.52)
     box(display, white, x + 0.06 * Math.sin(angle), y, z + 0.06 * Math.cos(angle), w, h, 0.015, angle)
     return display
   }
-  scene.background = new T.Color(0x173138)
-  scene.fog = new T.FogExp2(0x122c32, 0.064)
+  scene.background = new T.Color(0x05090c)
+  scene.fog = new T.FogExp2(0x05090c, 0.064)
   const hemi = new T.HemisphereLight(0xc2e9ff, 0x80604d, 0.48)
   scene.add(hemi)
   const moon = new T.DirectionalLight(0xb8f5ff, 0.66)
@@ -119,11 +130,29 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
   const emergency = point(4.6, 2.45, 5.6, 0xff3917, 38, 8)
   const pi = Math.PI,
     H = pi / 2
-  const lamps = wetStone(paving, rain[3])
+  const clock = { value: 0 }
+  const lamps = wetStone(paving, rain[3], clock)
+  // One instanced draw for leaks from the roof. Impact times are shared
+  // with the ripples in the reflected lights in wetStone.
+  const drops = new T.InstancedMesh(
+    new T.CylinderGeometry(0.0016, 0.005, 0.087, 4),
+    new T.MeshBasicMaterial({ color: 0x9abcc1, transparent: true, opacity: 0.32, depthWrite: false }),
+    20,
+  )
+  const drop = new T.Object3D()
+  drops.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  drops.frustumCulled = false
+  scene.add(drops)
   paving.shininess = 94
   paving.specular.setHex(0x839291)
   paving.bumpMap = paving.map
   paving.bumpScale = 0.075
+  for (const material of [iron, stone]) {
+    material.bumpMap = material.map
+    material.bumpScale = 0.048
+    material.specular.setHex(0x393633)
+    material.shininess = 46
+  }
   tile.bumpMap = tile.map
   tile.bumpScale = 0.045
   tile.shininess = 59
@@ -150,6 +179,46 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
       Math.random() * 6,
       0.4,
     )
+  }
+  // Soaked paper from the ticket office. Curl each edge above the grout.
+  const news = texture(512, 640, (c, w, h) => {
+    c.fillStyle = '#a59b85'
+    c.fillRect(0, 0, w, h)
+    c.textAlign = 'center'
+    c.fillStyle = '#262324'
+    c.font = '64px Anton'
+    c.fillText('ASHFORD POST', w / 2, 80, w - 32)
+    c.fillRect(21, 94, 470, 5)
+    c.font = '42px Anton'
+    c.fillText('LAST SERVICE SUSPENDED', w / 2, 157, w - 44)
+    for (let col = 0; col < 3; col++)
+      for (let j = 0; j < 47; j++) c.fillRect(23 + col * 158, 178 + j * 9, 110 + Math.random() * 33, 4)
+    for (let j = 0; j < 11000; j++) {
+      c.fillStyle = j % 2 ? '#0e060425' : '#ddd5b836'
+      c.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 7, 1 + Math.random() * 2)
+    }
+    for (let i = 0; i < 12; i++) {
+      const x = Math.random() * w,
+        y = Math.random() * h
+      const dirt = c.createRadialGradient(x, y, 0, x, y, 142)
+      dirt.addColorStop(0, '#352c1cac')
+      dirt.addColorStop(1, '#30292000')
+      c.fillStyle = dirt
+      c.fillRect(0, 0, w, h)
+    }
+  })
+  const paper = lit(news, { specular: 0x332e28, side: T.DoubleSide })
+  for (let i = 0; i < 30; i++) {
+    const page = new T.PlaneGeometry(0.31, 0.405, 5, 4),
+      pos = page.attributes.position
+    for (let j = 0; j < pos.count; j++)
+      pos.setZ(
+        j,
+        0.011 * Math.cos(28 * pos.getX(j) + i) + (0.013 * Math.random() * Math.abs(pos.getY(j))) / 0.2,
+      )
+    page.computeVertexNormals()
+    const x = (i % 2 === 0 ? 1 : -1) * (0.72 + 5.5 * Math.random())
+    b.add(paper, i % 3 ? 0xdac5a8 : 0x9d9995, page, x, 0.032, Math.random() * 17 - 8, -H, Math.random() * 6)
   }
   // Enclosing walls and a vaulted glass roof.
   for (const z of [-18.1]) {
@@ -247,6 +316,20 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
       b.add(solid, black, new T.TubeGeometry(curve, 24, 0.024, 5), 0, 0, 0)
     }
   }
+  // Suspended cable tray. The broad underside is the Skitter's travel surface.
+  box(iron, 0x817572, 1.98, 5.27, -1, 1.55, 0.16, 15, 0, 1.62)
+  for (const a of [-1, 1]) {
+    box(iron, steel, 1.98 + a * 0.77, 5.43, -1, 0.06, 0.38, 15, 0, 0.74)
+    for (let i = 0; i < 4; i++)
+      cyl(iron, i === 1 ? rust : steel, 1.98 + a * (0.12 + i * 0.16), 5.46, -1, 0.068, 15, H)
+    for (let z = -8; z <= 6; z += 2) {
+      cyl(iron, steel, 1.98 + a * 0.68, 6.49, z, 0.021, 2.5)
+      box(iron, rust, 1.98 + a * 0.676, 5.16, z, 0.108, 0.068, 0.29)
+      cyl(iron, brass, 1.98 + a * 0.68, 5.12, z, 0.036, 0.042)
+    }
+  }
+  for (let z = -8; z <= 6; z += 0.52) box(iron, 0x958373, 1.98, 5.18, z, 1.51, 0.036, 0.047, 0, 0.55)
+  box(iron, 0x817572, 0, 6.75, -14, 2.3, 0.15, 7.8, 0, 1.3)
   const neonGlass = neon(rain[3])
   // Westbound rolling stock.
   for (const [z, d] of [
@@ -292,7 +375,8 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
   // Shafts of light in the station haze.
   const shaftMap = texture(128, 256, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h)
-    g.addColorStop(0, '#d1ffff53')
+    g.addColorStop(0, '#d1ffff00')
+    g.addColorStop(0.054, '#d1ffff4a')
     g.addColorStop(0.15, '#c3ffff2c')
     g.addColorStop(1, '#82caca00')
     c.fillStyle = g
@@ -387,7 +471,7 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
   b.build(scene)
   const mist = []
   for (let j = 0; j < 14; j++) {
-    const cloud = halo(Math.random() * 12 - 6, 0.32, Math.random() * 27 - 17, 4, 0x9fcccc, 0.16)
+    const cloud = halo(Math.random() * 12 - 6, 0.32, Math.random() * 27 - 17, 4, 0x789bb2, 0.033)
     cloud.scale.set(8, 1.55, 1)
     mist.push(cloud)
   }
@@ -401,13 +485,24 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
       size: 0.012,
       map: lightmap,
       transparent: true,
-      opacity: 0.74,
+      opacity: 0.12,
       depthWrite: false,
       color: 0xc2e6e1,
     }),
   )
   scene.add(dust)
   return (s, camera, hand) => {
+    clock.value = s.time
+    let n = 0
+    for (let x = -2; x <= 2; x++)
+      for (let z = -2; z <= 1; z++) {
+        const phase = T.MathUtils.euclideanModulo(clock.value * 0.75 + x * 0.23 + z * 0.31, 1)
+        drop.position.set(3.2 * x + 0.42, 6.25 * (1 - phase * phase), 6 * z - 0.9)
+        drop.scale.y = 0.21 + phase
+        drop.updateMatrix()
+        drops.setMatrixAt(n++, drop.matrix)
+      }
+    drops.instanceMatrix.needsUpdate = true
     mist.forEach((cloud, i) => (cloud.position.x = 4.5 * Math.sin(s.time * 0.18 + i * 2.6)))
     dust.position.y = (-s.time * 0.21) % 1
     door.visible = !s.gate
@@ -419,21 +514,21 @@ export function station(scene, maps, outfit, velvet, film, rain, annex, west, fa
     windowHit(s)
     const visit = s.visitor
     board.map = visit && visit.phase !== 'scatter' ? warning : normal
-    board.color.setScalar(board.map === normal ? 1 : 4.15)
+    board.color.setScalar(board.map === normal ? 0.56 : 2.15)
     hands.rotation.z = visit ? Math.PI * 2 * T.MathUtils.smoothstep(visit.age, 0, 1.28) : 0
-    scene.fog.density = 0.069 + 0.068 * d
-    scene.fog.color.setRGB(0.0045 - 0.003 * d, 0.019 - 0.015 * d, 0.026 - 0.018 * d)
-    lamps.value = night ? 0.045 : 0.92 - 0.86 * d
-    neonGlass.color.setHex(night ? 0x714939 : 0xffffff).multiplyScalar(1 - 0.84 * d)
-    glow.color.setHex(night ? 0x52201b : 0xffffff).multiplyScalar(1 - 0.97 * d)
-    glass.color.setHex(night ? 0x24404b : 0xffffff).multiplyScalar(0.82 - 0.76 * d)
-    shaft.color.setHex(night ? 0x331e18 : 0xffffff).multiplyScalar(1 - 0.96 * d)
-    hemi.intensity = night ? 0.12 : 0.34 - 0.24 * d
-    moon.intensity = night ? 0.07 : 0.44 - 0.4 * d
-    keyLight.intensity = night ? 2 : 45 - 43 * d
-    beacon.intensity = night ? 10 : 31 + 6 * Math.sin(4 * s.time)
-    emergency.intensity = night ? 6 : 34 - 26 * d
-    relay.intensity = (s.power ? 84 : 14) * (1 - 0.89 * d)
+    scene.fog.density = 0.066 + 0.046 * d
+    scene.fog.color.setRGB(0.0013 - 0.001 * d, 0.0045 - 0.0035 * d, 0.007 - 0.005 * d)
+    lamps.value = night ? 0.011 : 0.29 - 0.27 * d
+    neonGlass.color.setHex(night ? 0x714939 : 0xffffff).multiplyScalar(0.41 - 0.36 * d)
+    glow.color.setHex(night ? 0x52201b : 0xffffff).multiplyScalar(0.54 - 0.52 * d)
+    glass.color.setHex(night ? 0x24404b : 0xffffff).multiplyScalar(0.34 - 0.33 * d)
+    shaft.color.setHex(night ? 0x331e18 : 0xffffff).multiplyScalar(0.24 - 0.23 * d)
+    hemi.intensity = night ? 0.016 : 0.063 - 0.046 * d
+    moon.intensity = night ? 0.014 : 0.062 - 0.046 * d
+    keyLight.intensity = night ? 0.23 : 5.2 - 5 * d
+    beacon.intensity = night ? 1.25 : 7.9 + 1.4 * Math.sin(4 * s.time)
+    emergency.intensity = night ? 0.5 : 5.8 - 5.1 * d
+    relay.intensity = (s.power ? 20 : 2.8) * (1 - 0.94 * d)
     beacon.intensity *= 1 - 0.81 * d
   }
 }

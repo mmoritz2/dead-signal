@@ -143,6 +143,12 @@ export function sound(key, pan = 0, point = null) {
     hiss(684, 92, 0.28, 0.19)
     return
   }
+  if (['skitter', 'rafters', 'landing'].includes(key)) {
+    voice(185, 52, 0.13, 0.07, pan)
+    voice(680, 170, 0.081, 0.024, pan, 0.034, 'triangle')
+    return
+  }
+  if (['spring', 'dive', 'slip'].includes(key)) return rasp(true, pan)
   if (['sitUp', 'congregation', 'drawer', 'screech'].includes(key)) {
     voice(178, 34, 1.36, 0.29, pan)
     voice(944, 287, 0.83, 0.057, pan, 0.09, 'triangle')

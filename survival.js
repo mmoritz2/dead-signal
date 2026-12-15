@@ -1,3 +1,4 @@
+import { attachHunter, traceHunter, fallHunter, tickHunter } from './hunters.js'
 // All gameplay distances are in metres. North is -Z.
 export const bounds = [-17, 20, -18, 21]
 // The south passage connects the platform to the back of the auditorium.
@@ -311,8 +312,17 @@ function intersection(p, dx, dz, [x, z, w, d], margin) {
   const entry = Math.max(0, Math.min(a, b), Math.min(c, e))
   return entry <= Math.min(Math.max(a, b), Math.max(c, e)) ? entry : Infinity
 }
-function clear(s, a, b, r = 0.293) {
-  return !s.blocks.some((w) => intersection(a, b.x - a.x, b.z - a.z, w, r) < 1)
+function clear(s, a, b, r = 0.293, minHeight = 0) {
+  return !s.blocks.some((w) => w[4] >= minHeight && intersection(a, b.x - a.x, b.z - a.z, w, r) < 1)
+}
+function beamVisible(s, a, b) {
+  for (const w of s.blocks) {
+    const from = b.y > a.y ? a : b,
+      to = from === a ? b : a
+    const t = intersection(from, to.x - from.x, to.z - from.z, w, 0)
+    if (t < 1 && from.y + t * (to.y - from.y) < w[4]) return false
+  }
+  return true
 }
 function nav(s) {
   const nodes = []
@@ -337,6 +347,7 @@ function routes(s) {
   }
   for (const m of s.mobs) {
     m.next = null
+    if (m.hunt) continue
     if (clear(s, m, s.p)) continue
     let best = Infinity
     for (const n of s.nodes) {
@@ -514,12 +525,24 @@ function spawn(s, ambush) {
     attack: 0,
     flash: 0,
   })
+  // Two different ambushes in wave one, then alternating approaches.
+  // They replace existing spawns and never displace a boss or fuse runner.
+  const hunter = s.mobs.at(-1)
+  const ceiling = i % 6 === 3
+  if (
+    !ambush &&
+    !heavy &&
+    (i % 6 === 1 || ceiling) &&
+    !s.mobs.some((m) => m.hunt && !!m.hunt.side !== ceiling && room(m) === room(s.p))
+  ) {
+    attachHunter(s, hunter, room(s.p), ceiling)
+  }
   if (!ambush) s.pending--
   s.route = 0
   if (boss) {
     s.emit('conductor', { x, z })
     message(s, 'The Conductor has arrived', 2.15)
-  } else s.emit('groan', { x, z })
+  } else if (!hunter.hunt) s.emit('groan', { x, z })
 }
 export function objective(s) {
   if (s.p.x < -7.2)
@@ -858,6 +881,15 @@ export function trace(s, o, d) {
     if (t < length && o.y + t * d.y <= w[4]) length = t
   }
   for (const m of s.mobs) {
+    if (m.hunt) {
+      const hit = traceHunter(m, o, d, length)
+      if (hit) {
+        target = m
+        critical = hit.critical
+        length = hit.length
+      }
+      continue
+    }
     const dx = m.x - o.x,
       dz = m.z - o.z,
       t = (dx * d.x + dz * d.z) / (d.x * d.x + d.z * d.z || 1)
@@ -925,7 +957,7 @@ function delayedEffects(s, dt) {
       m.burning = Math.max(0, m.burning - dt)
       if (Math.ceil(m.burning / 0.45) < before) damage(s, m, 24 * m.heat)
     }
-    if (m.pull?.left > 0 && !s.effects.freeze) {
+    if (m.pull?.left > 0 && !s.effects.freeze && !m.hunt) {
       m.pull.left -= dt
       const { x, z } = m.pull,
         d = dist(m.pull, m)
@@ -1331,6 +1363,10 @@ function tickDread(s, dt) {
 // the camera. Pick a clear lane at the start of the wind-up and commit to it.
 function tickFright(s, dt) {
   if (s.visitor || s.train || s.roomShock) return
+  if (s.mobs.some((m) => m.hunt && m.hunt.phase !== 'crawl')) {
+    s.fright = null
+    return
+  }
   if (!s.jumps || s.rest || s.effects.freeze || s.warning || s.haunt || s.roll) {
     if (s.fright) {
       s.fright = null
@@ -1460,6 +1496,7 @@ export function tick(s, dt) {
     }
   }
   for (const m of s.dead) {
+    fallHunter(m, dt)
     m.down += dt
     m.flash = Math.max(0, m.flash - dt)
   }
@@ -1491,6 +1528,11 @@ export function tick(s, dt) {
     m.stun = Math.max(0, m.stun - dt)
     if (m.ice) m.ice = Math.max(0, m.ice - dt)
     m.flash = Math.max(0, m.flash - dt)
+    if (m.hunt) {
+      tickHunter(s, m, dt, clear, hurt, beamVisible)
+      if (s.mode === 'lost') return
+      continue
+    }
     const ox = m.x,
       oz = m.z
     if (m.stun) {
@@ -1530,7 +1572,7 @@ export function tick(s, dt) {
       move(s, m, Math.sin(heading) * step, Math.cos(heading) * step, 0.3)
     }
     for (const n of [...s.mobs, s.p])
-      if (n !== m) {
+      if (n !== m && !n.hunt) {
         const r = dist(m, n),
           push = Math.min(dt * 2, (n === s.p ? 0.81 : 0.64) - r)
         if (push > 0 && r > 0) move(s, m, ((m.x - n.x) * push) / r, ((m.z - n.z) * push) / r, 0.3)

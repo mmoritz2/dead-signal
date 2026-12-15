@@ -252,18 +252,18 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
     ringGlow.visible = portal.visible = s.power && !s.warp
     portal.rotation.x = t * 0.84
     rift.color.setHex(s.power && !s.warp ? 0xffffff : 0x241c20)
-    screen.color.setScalar(s.dark ? 0.065 : 0.86 + 0.07 * Math.sin(t * 7))
+    screen.color.setScalar(s.dark ? 0.025 : 0.4 + 0.07 * Math.sin(t * 7))
     const ward = s.p.z < 0,
       projector = s.p.z < -10
     lamp.position.set(ward ? 14 : 15.6, 3, projector ? -14 : ward ? -5 : 5)
     lamp.color.setHex(projector ? 0xa87efa : ward ? 0x84fff6 : 0xff7231)
-    lamp.intensity = s.dark ? 5 : 65
+    lamp.intensity = s.dark ? 0.88 : 8.4
     if (s.p.z > 10) {
       const hall = s.p.x < 2,
         cold = s.p.x > 11
       lamp.position.set(hall ? -2.5 : cold ? 15.5 : 6.5, 3.26, hall ? 16 : cold ? 14.3 : 17.6)
       lamp.color.setHex(hall ? 0xffac5b : cold ? 0x49dfff : 0xff4415)
-      lamp.intensity = s.dark ? 6 : 76
+      lamp.intensity = s.dark ? 0.96 : 9.7
     }
     lamp.intensity *= 1 - 0.91 * s.dread
     screen.color.multiplyScalar(1 - 0.94 * s.dread)
@@ -273,7 +273,7 @@ export function cinema(scene, maps, outfit, velvet, film, { point, halo, sign, s
       const burst = r?.struck ? Math.exp(-5 * (r.age - r.hit)) : 0
       lamp.position.set(-12.14, [3.02, 3.65, 3.45][i], [-5.8, 5, 16.48][i])
       lamp.color.setHex(burst > 0.51 ? 0xfe4220 : [0x9de4ed, 0xff7a37, 0xffc87e][i])
-      lamp.intensity = (s.dark ? 7 : [45, 33, 47][i]) * (1 - 0.76 * s.dread) + burst * 34
+      lamp.intensity = (s.dark ? 1 : [6.2, 9, 6.1][i]) * (1 - 0.76 * s.dread) + burst * 34
     }
     updateBoxes(s, camera, hand)
   }

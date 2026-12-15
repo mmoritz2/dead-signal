@@ -60,6 +60,7 @@ export const prefs = {
   best: 0,
   sound: true,
   jumps: true,
+  bodycam: true,
   volume: 85,
   speed: 100,
   sensitivity: 100,
@@ -105,6 +106,7 @@ $('help').onclick = () =>
     'Controls',
     '<p>Survive the infected. Spend scrap to open the north gate, restore power and call the last train after three rounds.</p><small>Desktop</small>' +
       row('Move / Look', 'WASD / Hold right + drag') +
+      row('Flashlight / Body camera', 'L / C') +
       row('Turn / 180°', '← → / Q') +
       row('Fire / Reload', 'Left click / R') +
       row('Shockwave / Use / Swap', 'Space / E / X') +
@@ -112,6 +114,8 @@ $('help').onclick = () =>
       row('Pause / Fullscreen', 'Esc or P / F') +
       '<small>VR controllers</small>' +
       row('Move / Snap turn', 'Left / Right stick') +
+      row('Aim light', 'Point left controller') +
+      row('Wrist / Head / Off', 'Click right stick') +
       row('Aim & fire', 'Right trigger') +
       row('Shockwave', 'Left trigger') +
       row('Two hands', 'Hold left grip at front') +
@@ -120,12 +124,12 @@ $('help').onclick = () =>
       row('Assist / Swap / Use', 'A / X / Right grip') +
       row('Call next round early', 'Y') +
       row('Pause / Resume', 'B / Right trigger') +
-      '<p>Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Open the gold Mystery Box ahead on your left with E or right grip. Your first draw is free. In VR, reach for the floating ring with either controller. Squeeze grip to inspect your prize and release to equip it. Later draws cost 200 scrap.</p><p>Follow the west train through the amber doorway into Postmortem, or use the Lost Property entrance in Ticket Hall. Collect all three gold bells in the west wing for 300 scrap and a 15-second shield.</p><p>Keep the masked Passenger in the center of your view to stop it. Turning away lets it close the gap. You can turn off jump scares in Settings. Face the ghost in a blackout for a time stop and 100 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
+      '<p>Hold your flashlight on a wall or ceiling crawler until it loses its grip. When you hear a snarl, move away from its landing spot. Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Open the gold Mystery Box ahead on your left with E or right grip. Your first draw is free. In VR, reach for the floating ring with either controller. Squeeze grip to inspect your prize and release to equip it. Later draws cost 200 scrap.</p><p>Follow the west train through the amber doorway into Postmortem, or use the Lost Property entrance in Ticket Hall. Collect all three gold bells in the west wing for 300 scrap and a 15-second shield.</p><p>Keep the masked Passenger in the center of your view to stop it. Turning away lets it close the gap. You can turn off jump scares in Settings. Face the ghost in a blackout for a time stop and 100 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
   )
 $('settings').onclick = () => {
   show(
     'Settings',
-    ['sensitivity', 'speed', 'snap', 'volume', 'comfort', 'sound', 'jumps']
+    ['sensitivity', 'speed', 'snap', 'volume', 'comfort', 'sound', 'jumps', 'bodycam']
       .map((key, i) => {
         const value = prefs[key],
           name = [
@@ -136,6 +140,7 @@ $('settings').onclick = () => {
             'VR comfort vignette',
             'Sound',
             'Jump scares',
+            'Desktop body camera',
           ][i]
         return (
           '<label class="row">' +

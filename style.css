@@ -659,3 +659,114 @@ body:has(#menu[hidden]) #world {
 #conductor {
   background: linear-gradient(90deg, transparent, #041113c9, transparent);
 }
+
+/* Small telemetry is composited after the camera optics. */
+#feed {
+  display: none;
+}
+body:has(#hud.camera) #world {
+  filter: none;
+}
+#hud.camera {
+  background: none;
+  font:
+    600 clamp(11px, 1.03vw, 15px)/1.45 Consolas,
+    monospace;
+  letter-spacing: 0.07em;
+  color: #e5eee9;
+  text-transform: uppercase;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 6px #000;
+}
+.camera #feed {
+  right: 4%;
+  top: 5%;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  font-size: 1.1em;
+  font-weight: 700;
+}
+#feed i {
+  width: 0.68em;
+  height: 0.68em;
+  border-radius: 50%;
+  background: #ff473b;
+  box-shadow: 0 0 8px #ff2d2488;
+}
+#lamp {
+  font-size: 0.82em;
+  padding-left: 1em;
+  border-left: 1px solid #fff6;
+}
+.camera #goal {
+  top: calc(5% + 29px);
+  font: inherit;
+  color: #dfdbcb;
+}
+.camera .round {
+  gap: 3px;
+}
+.camera .round b {
+  font: inherit;
+  font-size: 1.16em;
+  font-weight: bold;
+  letter-spacing: 0.1em;
+}
+.camera #scoreboard {
+  top: calc(5% + 50px);
+  font: inherit;
+}
+.camera #reticle {
+  width: 3px;
+  height: 3px;
+  background: #fffd;
+}
+.camera #reticle:not(.hit):before,
+.camera #reticle:not(.hit):after {
+  display: none;
+}
+.camera #charge,
+.camera #stats,
+.camera #charge b,
+.camera #stats b {
+  font: inherit;
+  color: inherit;
+}
+.camera #charge b,
+.camera #stats b {
+  font-size: 1.5em;
+  font-weight: bold;
+}
+.camera #notice:not(.danger) {
+  background: linear-gradient(90deg, transparent, #010606c4 18%, #010606c4 82%, transparent);
+  padding: 0.66em 3em;
+  top: 78%;
+  letter-spacing: 0.04em;
+  font: inherit;
+}
+.camera #notice.intro:not(.danger) {
+  top: 86%;
+  white-space: nowrap;
+  font-size: 0.91em;
+}
+@media (max-width: 700px) {
+  .camera #feed {
+    font-size: 0.94em;
+  }
+  .camera #lamp {
+    display: none;
+  }
+  .camera #goal {
+    top: calc(5% + 70px);
+    left: 4%;
+    right: auto;
+    text-align: left;
+    max-width: 70%;
+  }
+  .camera #notice.intro:not(.danger) {
+    white-space: normal;
+    top: 76%;
+  }
+}

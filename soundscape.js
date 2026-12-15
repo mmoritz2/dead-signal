@@ -82,7 +82,7 @@ export function createMix(ctx, out) {
       node.rolloffFactor = 0.5
       node.positionX.value = point.x
       node.positionZ.value = point.z
-      node.positionY.value = key === 'step' ? 0.14 : 1.5
+      node.positionY.value = point.y ?? (key === 'step' ? 0.14 : 1.5)
       const link = { node, point }
       tracked.add(link)
       src.onended = () => tracked.delete(link)
@@ -107,6 +107,24 @@ export function createMix(ctx, out) {
       return true
     }
     switch (key) {
+      case 'rafters':
+        clip('crash', 0.28, p, 1.48)
+        return clip('scrape', 0.43, p, 0.74, 0.13)
+      case 'skitter':
+        clip('snap', 0.24, p, 1.45 * vary())
+        return clip('scrape', 0.22, p, 1.86 * vary(), 0.052)
+      case 'spring':
+        clip('snarl', 0.54, p, 0.68)
+        return clip('hinge', 0.3, p, 1.86, 0.24)
+      case 'slip':
+        clip('snap', 0.46, p, 1.22)
+        return clip('shriek', 0.37, p, 1.51)
+      case 'dive':
+        clip('veil', 0.34, p, 2.08)
+        return clip('shriek', 0.46, p, p.hunt.side ? 1.21 : 0.91, 0.09)
+      case 'landing':
+        clip('thud', 0.55, p, 0.79)
+        return clip('crash', 0.19, p, 1.75, 0.055)
       case 'unrest':
         hushUntil = now + 1.17
         ambience.gain.setTargetAtTime(0.013, now, 0.09)
@@ -281,19 +299,26 @@ export function createMix(ctx, out) {
     }
     // HRTF follows world positions (including moving enemies) as the view turns.
     const flat = Math.hypot(dir.x, dir.z) || 1
+    const ux = (-dir.y * dir.x) / flat,
+      uz = (-dir.y * dir.z) / flat
     if (listener.positionX) {
       listener.positionX.value = eye.x
       listener.positionZ.value = eye.z
       listener.positionY.value = eye.y
-      listener.forwardX.value = dir.x / flat
-      listener.forwardZ.value = dir.z / flat
+      listener.forwardX.value = dir.x
+      listener.forwardY.value = dir.y
+      listener.forwardZ.value = dir.z
+      listener.upX.value = ux
+      listener.upY.value = flat
+      listener.upZ.value = uz
     } else {
       listener.setPosition(eye.x, eye.y, eye.z)
-      listener.setOrientation(dir.x / flat, 0, dir.z / flat, 0, 1, 0)
+      listener.setOrientation(dir.x, dir.y, dir.z, ux, flat, uz)
     }
     for (const { point, node } of tracked) {
       node.positionX.value = point.x
       node.positionZ.value = point.z
+      if (point.breed) node.positionY.value = point.y ?? 1.3
     }
     const dist = Math.hypot(s.p.x - x, s.p.z - z)
     x = s.p.x
