@@ -1,3 +1,4 @@
+import { plantFoot } from './stride.js'
 import * as T from './assets/three.module.min.js'
 import { Batch, lit, neon, group, mesh, gradient } from './geometry.js'
 
@@ -13,7 +14,7 @@ const downAxis = new T.Vector3(0, -1, 0),
   inverse = new T.Quaternion()
 function reachSurface(upper, lower, length, endLength, x, y, z, side, arm, body) {
   const target = ankle.set(x, y, z)
-  pole.set(side, arm ? 0.33 : -0.45, arm ? -0.72 : 0.76)
+  pole.set(side, arm ? (body?.rotation.x < 0.9 ? -0.81 : 0.33) : -0.45, arm ? -0.72 : 0.76)
   if (body) {
     inverse.copy(body.quaternion).invert()
     target.applyQuaternion(inverse)
@@ -89,7 +90,8 @@ function crawlPose(rig, m, time, eye) {
       false,
     )
     boot.position.set(0, 0, 0)
-    arm.position.y = 0.47
+    boot.rotation.set(0, 0, 0)
+    arm.position.set(0.197 * a, 0.47, 0)
     reachSurface(
       arm,
       elbow,
@@ -102,9 +104,28 @@ function crawlPose(rig, m, time, eye) {
       true,
       body,
     )
+    elbow.morphTargetInfluences[1] = 0
     elbow.morphTargetInfluences[0] = 0.03 + 0.57 * coil + 0.22 * air
   }
 }
+// A shoulder leads the reach, with the wrist following. Target the viewer's
+// shoulder line and allow the trailing arm to protect the actor's balance.
+const swingArm = new T.Quaternion(),
+  swingElbow = new T.Quaternion()
+function snatch(arm, elbow, a, m, body, hips, eye, weight, lead) {
+  if (weight <= 0.001) return
+  swingArm.copy(arm.quaternion)
+  swingElbow.copy(elbow.quaternion)
+  const dx = (eye.x - m.x) / m.scale,
+    dz = (eye.z - m.z) / m.scale
+  const x = (dx * cos(m.angle) - dz * sin(m.angle)) * 0.68
+  const y = T.MathUtils.clamp((eye.y - (lead ? 0.06 : 0.25)) / m.scale - hips.position.y, 0.28, 0.91)
+  const z = T.MathUtils.clamp(dx * sin(m.angle) + dz * cos(m.angle) - hips.position.z - 0.11, 0.77, 1.04)
+  reachSurface(arm, elbow, 0.316, 0.426, x + a * (lead ? 0.126 : 0.26), y, z, a, true, body)
+  arm.quaternion.slerp(swingArm, 1 - weight)
+  elbow.quaternion.slerp(swingElbow, 1 - weight)
+}
+
 const bell = (x, y) => exp(-x * x - y * y)
 
 // Append indexed rings to a single mesh. All coordinates are in metres.
@@ -220,7 +241,22 @@ export function skull(id, coarse) {
           0.013 * nostril +
           0.014 * muzzle -
           0.028 * cavity
-        const depth = z + d * cos(a) + front * relief
+        const tearDuct = bell((ax - 0.041) / 0.014, (h - 0.032) / 0.0083)
+        const chinPad = bell(x / 0.042, (h + 0.099) / 0.019)
+        const browFold = bell(x / 0.027, (h - 0.069) / 0.006)
+        const depth =
+          z +
+          d * cos(a) +
+          front *
+            (relief +
+              0.0072 * tearDuct +
+              0.008 * chinPad -
+              0.0028 * browFold +
+              0.0026 * sin(x * 67 + id) * cheek)
+        const jawWidth = [0.972, 0.91, 1.09, 1.018][id]
+        const width = 1 + (jawWidth - 1) * (1 - smooth(h, -0.093, 0.012))
+        const cant = 0.0043 * sin(id * 3.7 + 2) * bell(x / 0.045, (h + 0.071) / 0.044)
+        const scar = bell((x + 0.055 * sin(5 * id + 1) + 0.19 * h) / 0.003, (h + 0.024) / 0.044)
         // The back of the skull samples scalp only. Keep the black background out of the cheek and jaw.
         const back = cos(a) < 0
         const u = back ? (hairy ? mid + 202 + 25 * sin(a) : mid + sin(a) * 135) : px
@@ -230,12 +266,12 @@ export function skull(id, coarse) {
         const shade = tint * (1 - 0.993 * Math.min(1, cavity * 1.38))
         const asym = (id - 1.5) * 0.0023 * bell((x + 0.036) / 0.026, (h + 0.058) / 0.025)
         return [
-          x,
-          h + asym,
-          depth,
+          x * width + cant * front,
+          h + asym + 0.003 * sin(id * 2.4) * front * tip,
+          depth - front * 0.003 * scar,
           u / 1254,
           1 - v / 1254,
-          [shade, shade, shade],
+          [shade * (1 - 0.2 * scar), shade * (1 - 0.67 * scar), shade * (1 - 0.69 * scar)],
           weight * (long || id === 3 ? 0.021 : 0.028),
         ]
       },
@@ -290,6 +326,7 @@ export function skull(id, coarse) {
       )
     }
   }
+  const hairStart = g.points.length / 3
   // Tapered locks sweep down the back and across the temples.
   if (hairy) {
     // Scalp beneath the loose locks. Lower the hairline at the temples.
@@ -316,6 +353,33 @@ export function skull(id, coarse) {
         i > 0,
       )
     }
+    // Broken locks over the forehead and damp strands stuck to the face.
+    if (!coarse)
+      for (let i = 0; i < (long ? 28 : 11); i++) {
+        const side = i % 2 ? 1 : -1
+        const tuft = (i % 9) / 9
+        const bend = 0.3 + 0.97 * tuft
+        const len = (long ? 0.107 : 0.038) * (0.57 + tuft) + 0.022 * sin(13 * i)
+        for (let j = 0; j < 9; j++) {
+          const t = j / 8
+          const a = side * (bend + 0.073 * sin(i * 11 + t * 4) + 0.14 * t)
+          const h = 0.127 - t * len
+          const r = 0.109 - 0.022 * (1 - smooth(t, 0, 0.51)) - 0.015 * smooth(t, 0.73, 1) * tuft
+          const w = (0.0011 + 0.0019 * (1 + cos(i * 7))) * (1 - 0.96 * t)
+          g.ring(
+            3,
+            (_, b) => [
+              r * sin(a) + w * sin(b),
+              h,
+              0.002 + 1.16 * r * cos(a) + w * cos(b),
+              (mid + 119 + 20 * sin(i)) / 1254,
+              1 - (top + 29 + 32 * t) / 1254,
+              [0.134, 0.109, 0.091],
+            ],
+            j > 0,
+          )
+        }
+      }
     const count = long ? (coarse ? 14 : 46) : coarse ? 10 : 26
     for (let i = 0; i < count; i++) {
       const a = (long ? 0.81 : 1.07) + ((long ? 4.66 : 4.14) * i) / count
@@ -361,7 +425,12 @@ export function skull(id, coarse) {
       (0.004 * cheek + 0.003 * upper + 0.002 * scowl) * face,
     )
   }
-  geo.morphAttributes.position.push(expression)
+  const trailing = new T.BufferAttribute(new Float32Array(v.count * 3), 3)
+  for (let i = hairStart; i < v.count; i++) {
+    const w = smooth(0.096 - v.getY(i), 0, 0.32)
+    trailing.setXYZ(i, 0.052 * w, 0.012 * w, 0.043 * w)
+  }
+  geo.morphAttributes.position.push(expression, trailing)
   return geo
 }
 
@@ -674,7 +743,13 @@ function clothes(blouse) {
       curl.setXYZ(v, -pos.getX(v) * 0.34 * bent, 0.043 * bent, -0.051 * bent)
     }
     arm.morphTargetsRelative = true
-    arm.morphAttributes.position = [curl]
+    const wrist = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
+    for (let v = 0; v < pos.count; v++) {
+      const d = max(0, -pos.getY(v) - 0.261)
+      const f = smooth(d, 0, 0.079)
+      wrist.setXYZ(v, -a * 0.09 * d * f, 0.024 * d * f, -0.333 * d * f)
+    }
+    arm.morphAttributes.position = [curl, wrist]
   }
   return pieces
 }
@@ -709,7 +784,10 @@ function addRim(shader) {
     '#include <opaque_fragment>',
     `
     float rim = pow(1.0-saturate(dot(normal,normalize(vViewPosition))),3.0);
-    outgoingLight += rim*vec3(.014,.044,.058)*smoothstep(-.15,.7,normal.y+.26);
+    // Keep pores and weave visible on the shaded sides of near figures.
+    float fill=1.-smoothstep(1.2,4.4,length(vViewPosition));
+    outgoingLight+=diffuseColor.rgb*vec3(.073,.086,.092)*fill*(.78+.22*normal.y);
+    outgoingLight += rim*vec3(.012,.034,.047)*smoothstep(-.15,.7,normal.y+.26);
     #include <opaque_fragment>
   `,
   )
@@ -719,29 +797,48 @@ function eyeLight(material, id) {
   const power = { value: 1 },
     tint = { value: new T.Color(0xffffff) }
   power.tint = tint.value
+  power.gaze = new T.Vector3()
   material.customProgramCacheKey = () => 'revenant'
   material.onBeforeCompile = (shader) => {
     addRim(shader)
     shader.uniforms.eyes = { value: new T.Vector3(l, r, y) }
     shader.uniforms.glare = power
     shader.uniforms.irisTint = tint
+    shader.uniforms.gaze = { value: power.gaze }
     shader.fragmentShader =
-      'uniform vec3 eyes; uniform float glare; uniform vec3 irisTint;\n' +
-      shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        `
-       vec2 pixel = vec2(vMapUv.x,1.-vMapUv.y)*1254.;
-       vec2 dist = vec2(min(abs(pixel.x-eyes.x),abs(pixel.x-eyes.y)),(pixel.y-eyes.z)*1.32);
-       float d2 = dot(dist,dist);
-       float rimIris=exp(-.037*pow(abs(sqrt(d2)-11.),2.));
-       vec2 pearl=dist-vec2(5.,-6.)-normalize(vViewPosition).xy*4.;
-       float eyeLens=1.-smoothstep(8.,25.,length(dist));
-       diffuseColor.rgb*=1.-.74*exp(-.084*d2);
-       totalEmissiveRadiance += irisTint*glare*(vec3(.07,.098,.087)*rimIris+
-           vec3(.83,.93,.91)*exp(-.147*dot(pearl,pearl))+
-           vec3(.042,.053,.047)*eyeLens*(1.-exp(-.025*d2)));
+      'uniform vec3 eyes, gaze; uniform float glare; uniform vec3 irisTint;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
+        vec2 pixel=vec2(vMapUv.x,1.-vMapUv.y)*1254.;
+        float nearEye=step(.5*(eyes.x+eyes.y),pixel.x);
+        vec2 orbit=pixel-vec2(mix(eyes.x,eyes.y,nearEye),eyes.z);
+        float edge=length(orbit*vec2(.61,1.19));
+        float sclera=1.-smoothstep(13.,24.,edge);
+        vec2 shift=gaze.xy+vec2((.5-nearEye)*2.,0.);
+        vec2 lid=orbit-shift*sclera;
+        vec2 coords=vMapUv+vec2(-shift.x,shift.y)*sclera/1254.;
+        vec3 pigment=texture2D(map,coords).rgb;
+        float shadow=1.-smoothstep(14.,50.,edge);
+        float lip=1.-smoothstep(0.,12.,abs(pixel.y-eyes.z-225.));
+        diffuseColor.rgb*=pigment*(1.12-.11*shadow);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.07,.81,.79),max(shadow,lip*.46));
       `,
-      )
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `
+        float radius=length(lid);
+        float iris=1.-smoothstep(10.,13.,radius);
+        float pupil=1.-smoothstep(2.,5.,radius);
+        float slit=1.-smoothstep(10.-gaze.z*10.,15.-gaze.z*10.,edge);
+        vec2 glint=lid-vec2(-3.5,-4.)-normalize(vViewPosition).xy*6.;
+        float wet=exp(-.154*dot(glint,glint))+.2*exp(-.6*abs(orbit.y-10.));
+        diffuseColor.rgb*=1.-sclera*(.82*pupil+.76*gaze.z*(1.-pupil));
+        totalEmissiveRadiance+=irisTint*glare*slit*(vec3(.077,.107,.1)*iris*(1.-pupil)+vec3(.84,.95,1.)*wet+vec3(.022,.014,.01));
+      `,
+        )
   }
   return power
 }
@@ -810,7 +907,7 @@ export function infected(scene, faces, tatters, salvage) {
       body = group(hips)
     const costume = costumes[id % 2]
     const fabric = lit(tatters, { bumpMap: tatters, bumpScale: 0.0024, specular: 0x22201c, shininess: 24 })
-    const skin = lit(faces, { bumpMap: faces, bumpScale: 0.0023, specular: 0x433931, shininess: 54 })
+    const skin = lit(faces, { bumpMap: faces, bumpScale: 0.0033, specular: 0x493732, shininess: 43 })
     const eyes = eyeLight(skin, id)
     edgeLight(fabric, salvage, id)
     const head = mesh(body, heads[id][0], skin, 0, 0.699, 0.119)
@@ -844,7 +941,10 @@ export function infected(scene, faces, tatters, salvage) {
     for (const m of all) {
       if (!active.has(m)) {
         const id = m.breed ? (m.breed === 'Skitter' ? 2 : 0) : m.boss ? 3 : [0, 2, 1, 3][m.id % 4]
-        active.set(m, pools[id].pop() || model(id))
+        const actor = pools[id].pop() || model(id)
+        for (const leg of actor.limbs) leg.plant = null
+        actor.time = s.time
+        active.set(m, actor)
       }
       const rig = active.get(m)
       const { root, hips, body, head, limbs, skin, fabric, eyes, id } = rig
@@ -880,7 +980,13 @@ export function infected(scene, faces, tatters, salvage) {
       const shudder = sin(17 * time + seed) * stumble
       const breath = sin(time * ((m.fast ? 5.8 : 3.3) + 0.26 * cos(seed)) + m.id * 3)
       const twitch = Math.pow(max(0, cos(time * 3.8 + m.id * 7)), 18)
-      const fall = smooth(m.down || 0, 0, 0.57)
+      const fall = smooth(m.down || 0, 0, m.heavy ? 0.69 : 0.57)
+      const impact = (m.flash || 0) / 0.12
+      const jolt = impact * impact * (m.heavy ? 0.5 : 1)
+      // The head trails the shoulder on impact, then tips forward as the
+      // knees buckle. The arms lose tension at slightly different times.
+      const buckle = sin(PI * fall)
+      const settle = sin(PI * smooth(m.down || 0, m.heavy ? 0.67 : 0.56, m.heavy ? 0.88 : 0.77))
       // 570 ms from the snarl to impact. Wind back, then snap forward and recover.
       const elapsed = 1.65 - m.attack
       const wind = smooth(elapsed, 0, 0.33) * (1 - smooth(elapsed, 0.33, 0.52))
@@ -891,16 +997,16 @@ export function infected(scene, faces, tatters, salvage) {
       const sideFall = m.id % 3 === 0 ? 0.63 * favor : 0
       const height =
         0.875 -
-        0.047 * sway ** 2 -
+        0.034 * sway ** 2 -
         0.032 * load -
         0.025 * run -
         0.062 * strike -
         0.022 * stumble -
         0.014 * slump
-      const shift = 0.032 * wave + 0.023 * load * favor
+      const shift = -0.04 * wave - 0.018 * load * favor
       hips.position.set(
         shift + sideFall * fall * 0.31,
-        height - (height - 0.152) * fall - max(0, (m.down || 0) - 1) * 0.56,
+        height - (height - 0.152) * fall - 0.071 * buckle + 0.024 * settle - max(0, (m.down || 0) - 1) * 0.56,
         -0.073 * wind + 0.086 * strike,
       )
       hips.rotation.set(-fall * 1.51 + 0.28 * fold, 0, sideFall * fall)
@@ -910,19 +1016,24 @@ export function infected(scene, faces, tatters, salvage) {
         0.095 * run +
         0.042 * breath +
         0.078 * load +
-        0.175 * stumble +
+        0.128 * stumble +
         slump +
         0.255 * strike -
         0.21 * wind -
-        2.8 * m.flash
-      const twist = -0.142 * sway + 0.128 * turn + favor * 0.36 * (strike - wind)
+        0.225 * jolt
+      const sag = (0.035 + 0.024 * (m.id % 4)) * favor * (1 - run * 0.45)
+      const lag = sin(m.stride - 0.56) * walk
+      const twist = 0.236 * jolt * favor - 0.18 * sway + 0.128 * turn + favor * 0.36 * (strike - wind)
       body.rotation.set(
         lean * (1 - fall) - fold * 0.28,
         twist,
-        (0.085 * wave + 0.11 * load * favor + 0.035 * breath + 0.115 * shudder - 0.12 * turn) * (1 - fall),
+        (sag + 0.071 * lag + 0.108 * load * favor + 0.025 * breath + 0.115 * shudder - 0.12 * turn) *
+          (1 - fall),
       )
       rig.chest.scale.set(1 + 0.012 * breath, 1 + 0.008 * breath, 1 + 0.022 * breath)
       const look = Math.atan2(1.55 * m.scale - eye.y, max(0.68, range))
+      const bearing = Math.atan2(eye.x - m.x, eye.z - m.z) - m.angle
+      const track = T.MathUtils.clamp(Math.atan2(sin(bearing), cos(bearing)), -0.96, 0.96) * (1 - fall)
       const neckLag = sin(m.stride - 0.68) * walk
       head.rotation.set(
         -lean * 0.9 +
@@ -932,8 +1043,11 @@ export function infected(scene, faces, tatters, salvage) {
           0.56 * slump +
           max(-0.39, min(0.53, look)) +
           0.138 * shudder +
-          0.25 * fold,
-        -0.75 * twist + 0.61 * turn + 0.051 * breath + 0.057 * neckLag + 0.095 * twitch * favor,
+          0.25 * fold +
+          0.16 * jolt +
+          0.23 * buckle -
+          0.18 * settle,
+        -0.8 * twist + 0.57 * track + 0.28 * turn + 0.051 * breath + 0.057 * neckLag + 0.095 * twitch * favor,
         [0.073, -0.162, -0.074, 0.18][id] +
           0.04 * breath +
           0.126 * twitch -
@@ -942,7 +1056,7 @@ export function infected(scene, faces, tatters, salvage) {
           fold * 0.43 * favor,
       )
       head.position.set(
-        -0.009 * turn,
+        -0.009 * turn + 0.012 * lag,
         0.683 + 0.004 * breath - 0.021 * stumble,
         0.119 + 0.018 * wind + 0.032 * strike,
       )
@@ -950,9 +1064,37 @@ export function infected(scene, faces, tatters, salvage) {
         1,
         0.099 + 0.093 * breath + 0.18 * twitch + 0.67 * wind + 0.9 * strike + 0.5 * fall,
       )
-      if (nightmare) {
+      head.morphTargetInfluences[2] = 0.38 * neckLag + 0.37 * turn - 0.46 * strike + 0.25 * shudder
+      const snap = sin(4.7 * time + seed)
+      const squint = max(0, sin(1.82 * time + seed)) ** 132
+      const dart = sin(seed + time * 15) * max(0, snap) ** 6
+      eyes.gaze.set(
+        13 * (track - head.rotation.y - twist) + dart * 4,
+        T.MathUtils.clamp(11 * (look - head.rotation.x - lean) + 2 * dart, -6, 6),
+        max(0.91 * squint * (1 - strike), slump, fall),
+      )
+      const witness = nightmare && m.kind === 5
+      const waiting = witness && m.phase !== 'rush'
+      if (waiting) {
+        const glance = smooth(m.reveal, 0, 0.27),
+          turn = smooth(m.reveal, 0.34, 0.9)
+        const lookBack = glance * (1 - turn)
+        body.rotation.set(
+          0.29 - 0.27 * glance + 0.13 * turn,
+          -0.69 * lookBack * m.side,
+          0.16 * m.side * (1 - turn),
+        )
+        head.rotation.set(
+          0.54 - 0.78 * glance + 0.13 * turn,
+          -1.24 * lookBack * m.side,
+          m.side * (0.31 - 0.61 * glance),
+        )
+        head.morphTargetInfluences[0] = 0.032 + 0.24 * turn
+        head.scale.y = 1
+        eyes.gaze.set(-5 * m.side * lookBack, 0, 1 - glance)
+      } else if (nightmare) {
         head.rotation.z += 0.26 * sin(7 * m.age) + 0.05 * sin(m.age * 72)
-        head.morphTargetInfluences[0] = Math.min(1, m.age * 6)
+        head.morphTargetInfluences[0] = witness ? Math.min(1, 0.33 + strike * 1.3) : Math.min(1, m.age * 6)
         head.scale.y = 1.12
         body.rotation.z += 0.18 * sin(m.age * 10)
         if (m.kind === 3) {
@@ -981,55 +1123,62 @@ export function infected(scene, faces, tatters, salvage) {
 
       if (m.hunt) crawlPose(rig, m, time, eye)
       else
-        for (const { arm, elbow, thigh, shin, boot, a } of limbs) {
-          // Derive hip and knee angles from a planted foot and a lifted return arc.
-          const p = (m.stride / (2 * PI) + (a > 0 ? 0.5 : 0)) % 1
-          const limbLength = m.fast ? 1.52 : m.heavy ? 1.14 : 1.23
+        for (const leg of limbs) {
+          const { arm, elbow, thigh, shin, boot, a } = leg
           const drag = a === favor ? limp : 0
-          const swing = smooth(p, 0.5, 1)
-          const z = (p < 0.5 ? 0.25 - p : swing * 0.5 - 0.25) * limbLength * walk + 0.092 * a * (1 - walk)
-          const lift = p > 0.5 ? sin((p - 0.5) * 2 * PI) * (0.103 + 0.071 * run - 0.107 * drag) * walk : 0
-          const y = height - 0.104 - lift
-          const len = Math.hypot(y, z)
-          const upper = 0.435,
-            lower = 0.374
-          const bend = Math.acos(min(1, (len * len + upper ** 2 - lower ** 2) / (2 * upper * len)))
-          thigh.rotation.set(
-            (-Math.atan2(z, y) - bend) * (1 - fall) - 0.25 * fall,
-            a * 0.054 + 0.28 * turn,
-            a * (0.048 + 0.25 * fall) - shift * 0.94,
-          )
-          shin.rotation.set(0, 0, 0)
-          shin.rotation.x =
-            (bend + Math.asin((upper * sin(bend)) / lower)) * (1 - fall) + 0.34 * fall + 0.56 * fold
-          // Rotate about the ankle so the sole is flat during the planted phase.
-          const flex = (boot.rotation.x =
-            -(thigh.rotation.x + shin.rotation.x) * (1 - fall) + lift * (1.65 + drag * 1.86))
-          boot.position.set(0, lower * (cos(flex) - 1), lower * sin(flex))
-          if (fall < 0.6) shade(m, a * 0.136 + 0.026 * wave, z + 0.04, 0.46 + lift, 0.73 + lift)
+          plantFoot(leg, m, walk, run, drag, hips.position, fall, fold)
+          thigh.rotation.set(leg.thighPitch, 0, leg.tilt, 'ZXY')
+          shin.rotation.set(leg.knee, 0, 0)
+          // Undo both joint rotations about the ankle, not the shin origin.
+          inverse.multiplyQuaternions(thigh.quaternion, shin.quaternion).invert()
+          boot.rotation.set(leg.roll, leg.yaw, 0, 'YXZ')
+          boot.quaternion.premultiply(inverse)
+          boot.position.set(0, 0.374, 0).applyQuaternion(boot.quaternion)
+          boot.position.y -= 0.374
+          if (fall < 0.6) shade(m, leg.soleX, leg.soleZ + 0.04, 0.46 + leg.lift, 0.73 + leg.lift)
           const lead = a === favor
           const reachWeight = 1 - reach
           const loose = lead ? 0.4 + 0.13 * id : 0.17 + 0.04 * id
           const raise = loose + reachWeight * (lead ? 0.73 : 0.46)
-          const drive = -a * (0.48 + 0.31 * run) * cos(m.stride - 0.28) * walk
+          const drive =
+            -a * (0.35 + 0.081 * (id % 3) + 0.24 * run) * cos(m.stride - (lead ? 0.22 : 0.58)) * walk
+          const claw = lead ? strike : smooth(elapsed, 0.48, 0.73) * (1 - smooth(elapsed, 0.74, 1.19))
+          const sweep = (1 - fall) * (m.stun ? 0 : claw * (lead ? 0.94 : 0.8))
+          const hanging = !lead && (id === 1 || id === 2)
+          const slack = hanging ? reach * 0.48 : 0
           const lurch = stumble * (lead ? 0.51 : -0.15)
-          arm.position.y = 0.471 + 0.017 * a * wave + 0.034 * wind + 0.014 * twitch
+          arm.position.set(
+            a * (0.197 - 0.023 * sweep),
+            0.477 + 0.022 * a * lag + 0.034 * wind + 0.012 * twitch - 0.046 * slack,
+            0.064 * sweep - 0.03 * sway * a,
+          )
           arm.rotation.set(
             -raise +
+              slack +
               drive +
               0.083 * breath +
               0.95 * slump -
               lurch -
               wind * (lead ? 0.93 : -0.16) -
               strike * (lead ? 0.54 : 1.04) +
-              fall * 0.71,
+              fall * 0.71 -
+              0.34 * buckle * (lead ? 1 : 0.45) +
+              0.32 * jolt * a,
             -a * (0.13 + 0.09 * sway + 0.16 * strike + 0.115 * shudder),
-            a * (0.145 + 0.09 * breath + 0.36 * wind + 0.52 * fall + 0.085 * load) + 0.164 * turn,
+            a *
+              (0.145 +
+                0.09 * breath +
+                0.36 * wind +
+                (lead ? 0.76 : 0.37) * fall +
+                0.085 * load +
+                0.28 * jolt) +
+              0.164 * turn,
           )
           elbow.rotation.set(
             -0.43 -
               0.31 * run +
-              0.19 * drive -
+              0.19 * drive +
+              0.43 * slack -
               0.135 * breath -
               0.18 * twitch -
               0.36 * wind +
@@ -1038,8 +1187,23 @@ export function infected(scene, faces, tatters, salvage) {
             a * (0.21 * breath + 0.29 * wind + 0.09 * shudder),
             -a * (0.124 + 0.21 * wind),
           )
+          if (waiting) {
+            arm.rotation.set(
+              -0.064 + 0.031 * breath - 0.37 * m.reveal,
+              a * 0.09,
+              a * (0.13 + 0.18 * m.reveal),
+            )
+            elbow.rotation.set(-0.172 - 0.056 * breath - 0.4 * m.reveal, a * 0.18, 0.055 * lag)
+          }
+          snatch(arm, elbow, a, m, body, hips, eye, sweep, lead)
+          elbow.morphTargetInfluences[1] = 0.52 + 0.28 * sin(time * 3.95 + seed + 2 * a) + 0.2 * sweep
           elbow.morphTargetInfluences[0] = T.MathUtils.clamp(
-            0.44 + 0.31 * sin(time * 2.4 + seed + a) + 0.35 * wind - 0.64 * strike + 0.23 * twitch,
+            0.44 +
+              0.31 * sin(time * 2.4 + seed + a) +
+              0.35 * wind -
+              0.74 * claw +
+              0.43 * smooth(elapsed, 0.65, 0.93) * (1 - smooth(elapsed, 0.93, 1.19)) +
+              0.23 * twitch,
             0,
             1,
           )
@@ -1054,7 +1218,8 @@ export function infected(scene, faces, tatters, salvage) {
         mat.emissive.setRGB(m.flash * 1.45, m.flash * 0.29, m.flash * 0.1)
         if (nightmare) {
           const gleam = 0.014 + 0.029 * strike
-          if (m.kind === 2) mat.emissive.setRGB(0.004, 0.011, gleam)
+          if (witness) mat.emissive.setRGB(0.0008, 0.001, 0.0012 + 0.001 * m.reveal)
+          else if (m.kind === 2) mat.emissive.setRGB(0.004, 0.011, gleam)
           else mat.emissive.setRGB(gleam, 0.003, 0.001)
         }
         if (m.breed && !fall) {

@@ -97,19 +97,21 @@ function billboard(w, h, width, height) {
   }
 }
 async function init() {
-  const [decay, outfit, velvet, film, faces, tatters, rain, annex, west, salvage] = await Promise.all([
-    atlas('derelict'),
-    atlas('alloy'),
-    atlas('velvet'),
-    new T.TextureLoader().loadAsync('./assets/reel.webp'),
-    new T.TextureLoader().loadAsync('./assets/infected.webp'),
-    new T.TextureLoader().loadAsync('./assets/tatters.webp'),
-    atlas('rain'),
-    atlas('annex'),
-    atlas('west'),
-    new T.TextureLoader().loadAsync('./assets/salvage.webp'),
-    document.fonts.load('24px Anton'),
-  ])
+  const [decay, outfit, velvet, film, faces, tatters, rain, annex, west, salvage, fieldwear] =
+    await Promise.all([
+      atlas('derelict'),
+      atlas('alloy'),
+      atlas('velvet'),
+      new T.TextureLoader().loadAsync('./assets/reel.webp'),
+      new T.TextureLoader().loadAsync('./assets/infected.webp'),
+      new T.TextureLoader().loadAsync('./assets/tatters.webp'),
+      atlas('rain'),
+      atlas('annex'),
+      atlas('west'),
+      new T.TextureLoader().loadAsync('./assets/salvage.webp'),
+      atlas('fieldwear'),
+      document.fonts.load('24px Anton'),
+    ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   cameraFX = bodyCamera(renderer)
   renderer.xr.enabled = true
@@ -126,6 +128,7 @@ async function init() {
   )
   outfit.wear.wrapS = outfit.wear.wrapT = T.MirroredRepeatWrapping
   outfit.wear.anisotropy = 8
+  outfit.field = fieldwear
   stage = station(scene, mats, outfit, velvet, film, rain, annex, west, faces, decay)
   // The architecture is already batched by material. Only opaque scenery
   // casts a flashlight shadow. Keep controller props clear of the beam.
@@ -632,7 +635,7 @@ function draw() {
   obj.translateZ(kick * 0.26)
   obj.rotateX(kick * 0.74 - charge * (session ? 0.23 : 0.85))
   device.update(s, recoil, charge)
-  held.draw(s, hands, trigger)
+  held.draw(s, hands, trigger, eye, forward)
   torch(s, hands, held, eye, forward, cam)
   if (session) {
     const b = s.beam
@@ -656,7 +659,10 @@ function draw() {
       m.z - 0.48 * m.fz + rim * m.fx,
     )
     flash.color.setHex(m.kind === 2 ? 0x8bbaff : m.kind === 1 ? 0xff542e : 0xffad67)
-    flash.intensity = 0.94 * Math.sin(Math.min(1, m.age / 1.09) * Math.PI) ** 2
+    if (m.kind === 5) {
+      flash.color.setHex(0xc0e6f7)
+      flash.intensity = (m.burst ? 1.13 : 0.28 + 0.34 * m.reveal) * (1 - (m.fade || 0))
+    } else flash.intensity = 0.94 * Math.sin(Math.min(1, m.age / 1.09) * Math.PI) ** 2
   } else if (!recoil) {
     // A little reflected light from the wrist lamp keeps the gloves readable.
     flash.position.copy(eye).addScaledVector(forward, 0.08)

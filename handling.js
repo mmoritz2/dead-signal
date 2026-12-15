@@ -324,7 +324,8 @@ export function handling(scene, device, alloy) {
       flying.scale.setScalar(Math.min(1, drop * 6))
     }
   }
-  function draw(s, hands, trigger) {
+  function draw(s, hands, trigger, eye, forward) {
+    device.right.sleeve(eye, forward)
     const dt = Math.min(0.09, Math.max(0, s.time - lastTime))
     lastTime = s.time
     const press = hands.right?.source.gamepad?.buttons[0]?.value || 0
@@ -395,6 +396,7 @@ export function handling(scene, device, alloy) {
       free.position.copy(spare.position)
       free.quaternion.copy(spare.quaternion)
     }
+    left.sleeve(eye, forward)
   }
   function hint(s) {
     if (s.reload || s.effects.surge) return ''

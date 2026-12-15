@@ -1,3 +1,4 @@
+import { stepLength } from './stride.js'
 import { attachHunter, traceHunter, fallHunter, tickHunter } from './hunters.js'
 // All gameplay distances are in metres. North is -Z.
 export const bounds = [-17, 20, -18, 21]
@@ -429,6 +430,7 @@ export function create(emit = () => {}, random = Math.random) {
     fright: null,
     frightIn: 4.5,
     frightKind: -1,
+    frightCount: 0,
     visitor: null,
     bells: [],
     roomShock: null,
@@ -1359,6 +1361,76 @@ function tickDread(s, dt) {
         : 0
   s.dread += (amount - s.dread) * (1 - Math.exp(-dt * (amount > s.dread ? 5.8 : 2.9)))
 }
+// The Witness stands with its back turned. Looking at the figure or
+// lighting it starts the turn. Once it runs it cannot steer after you.
+function witness(s, m, dt) {
+  const dx = m.x - s.p.x,
+    dz = m.z - s.p.z,
+    r = Math.hypot(dx, dz)
+  if (r < 1.04 || r > 5.6 || !clear(s, s.p, m, 0.09) || s.mobs.some((n) => dist(s.p, n) < 1.53)) {
+    s.fright = null
+    s.frightIn = 4.5
+    return
+  }
+  const bearing = Math.atan2(-dx, -dz)
+  if (m.phase === 'waiting') {
+    const dy = 1.49 - (s.view.height ?? 1.62)
+    const seen = dx * s.view.x + dz * s.view.z + dy * s.view.y > 0.976 * Math.hypot(dx, dy, dz)
+    let lit = false
+    if (s.beam?.mode && s.beam.mode !== 'off') {
+      const { source, direction } = s.beam
+      const x = m.x - source.x,
+        y = 1.42 - source.y,
+        z = m.z - source.z
+      lit =
+        x * direction.x + y * direction.y + z * direction.z > 0.973 * Math.hypot(x, y, z) &&
+        beamVisible(s, source, { x: m.x, y: 1.42, z: m.z })
+    }
+    m.focus = clamp(m.focus + dt * (lit ? 1.65 : seen ? 1 : -0.4), 0, 1)
+    m.angle = Math.atan2(-m.fx, -m.fz) + 2.76 * m.side
+    if (m.age < 0.38 || (m.focus < 0.24 && m.age < 1.52 && r > 2.25)) return
+    m.phase = 'turn'
+    m.cue = m.age
+    s.emit('neckTurn', m)
+  }
+  const t = m.age - m.cue
+  if (t < 0.61) {
+    m.reveal = clamp(t / 0.61, 0, 1)
+    const pivot = clamp((t - 0.22) / 0.39, 0, 1)
+    m.angle = bearing + 2.76 * m.side * (1 - pivot * pivot * (3 - 2 * pivot))
+    m.moving = Math.sin(Math.PI * pivot) * 0.54
+    m.stride = pivot * Math.PI
+    return
+  }
+  if (m.phase === 'turn') {
+    m.phase = 'rush'
+    m.fx = dx / r
+    m.fz = dz / r
+    m.distance = r - 1.265
+    m.reveal = 1
+    m.angle = bearing
+    s.emit('pursuit', m)
+  }
+  const run = t - 0.61
+  const k = clamp(run / 0.49, 0, 1)
+  const travel = Math.max(0, m.distance) * k * k * (3 - 2 * k)
+  m.x = m.fromX - m.fx * travel
+  m.z = m.fromZ - m.fz * travel
+  m.stride = Math.PI + (travel * 2 * Math.PI) / stepLength(m)
+  m.attack = 1.65 - run - 0.06
+  m.moving = Math.sin(k * Math.PI)
+  m.pace = 3 * m.moving
+  m.fade = clamp((run - 0.66) / 0.27, 0, 1)
+  if (!m.burst && run > 0.25) {
+    m.burst = true
+    s.emit('jolt', m)
+  }
+  if (m.fade >= 1 || dist(s.p, m) < 1.035 || !clear(s, s.p, m, 0.08)) {
+    s.fright = null
+    s.frightIn = 5 + s.random() * 4.5
+  }
+}
+
 // A world-space apparition never enters the target list or takes control of
 // the camera. Pick a clear lane at the start of the wind-up and commit to it.
 function tickFright(s, dt) {
@@ -1382,7 +1454,8 @@ function tickFright(s, dt) {
     }
     const forward = Math.atan2(s.view.x, -s.view.z)
     const side = s.random() < 0.5 ? 1 : -1
-    const kind = (s.frightKind + 1 + Math.floor(s.random() * 4)) % 5
+    const witnessDue = s.frightCount % 4 === 0 && s.time > 1 && (s.frightCount > 0 || s.frightKind < 0)
+    const kind = witnessDue ? 5 : (s.frightKind + 1 + Math.floor(s.random() * 4)) % 5
     for (const angle of [side * 0.35, -side * 0.35, 0, side * 0.74, -side * 0.74]) {
       const theta = forward + angle,
         fx = Math.sin(theta),
@@ -1391,6 +1464,7 @@ function tickFright(s, dt) {
         z = s.p.z + 3.12 * fz
       if (x < bounds[0] + 0.4 || x > 19.6 || z < -17.6 || z > 20.6 || !clear(s, s.p, { x, z }, 0.17)) continue
       s.frightKind = kind
+      s.frightCount++
       s.fright = {
         x,
         z,
@@ -1412,7 +1486,18 @@ function tickFright(s, dt) {
         attack: 0,
         lift: 0,
       }
-      s.emit('foreboding', s.fright)
+      if (kind === 5) {
+        Object.assign(s.fright, {
+          id: 2,
+          age: -0.22,
+          phase: 'waiting',
+          reveal: 0,
+          focus: 0,
+          moving: 0,
+          pace: 0,
+        })
+        s.emit('listen', s.fright)
+      } else s.emit('foreboding', s.fright)
       return
     }
     s.frightIn = 1.4
@@ -1421,6 +1506,7 @@ function tickFright(s, dt) {
   const m = s.fright
   m.age += dt
   if (m.age < 0) return
+  if (m.kind === 5) return witness(s, m, dt)
   const t = m.age,
     u = m.kind === 4 ? clamp((t - 0.23) / 0.29, 0, 1) : clamp(t / 0.49, 0, 1),
     p = u * u * (3 - 2 * u)
@@ -1583,7 +1669,7 @@ export function tick(s, dt) {
     const pace = moved / Math.max(0.0001, dt)
     m.pace = (m.pace || 0) + (pace - (m.pace || 0)) * (1 - Math.exp(-dt * 14))
     m.moving = clamp(m.pace / 0.63, 0, 1)
-    const cycle = (m.fast ? 1.52 : m.heavy ? 1.14 : 1.23) * m.scale
+    const cycle = stepLength(m)
     const previous = m.stride
     m.travel = (m.travel || 0) + moved
     m.stride += (moved * (2 * Math.PI)) / cycle

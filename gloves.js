@@ -1,14 +1,90 @@
 import * as T from './assets/three.module.min.js'
 import { Batch, group, lit, mesh } from './geometry.js'
 
+// Estimate the elbow from a shoulder, tracked wrist and an outward bend.
+// The controller always owns the glove pose. Only the cloth follows this
+// joint, so bringing both hands together cannot move either controller.
+function jacket(hand, canvas, side) {
+  const geo = new T.CylinderGeometry(1, 1, 1, 32, 44, false)
+  const pos = geo.attributes.position,
+    uv = geo.attributes.uv,
+    colors = []
+  for (let i = 0; i < pos.count; i++) {
+    const t = pos.getY(i) + 0.5
+    const x = pos.getX(i),
+      z = pos.getZ(i),
+      a = Math.atan2(z, x)
+    const ridge =
+      Math.sin(t * 49 + 1.46 * Math.sin(2 * a + t * 8)) +
+      0.46 * Math.cos(33 * t - 2.4 * a) +
+      0.28 * Math.sin(83 * t + 3 * a)
+    const folds = T.MathUtils.smoothstep(t, 0, 0.16) * (1 - T.MathUtils.smoothstep(t, 0.84, 1))
+    const cuff = T.MathUtils.smoothstep(t, 0.095, 0.135) * (1 - T.MathUtils.smoothstep(t, 0.14, 0.18))
+    const seam = Math.pow(Math.abs(z), 64)
+    const radius =
+      (0.041 +
+        0.026 * T.MathUtils.smoothstep(t, 0.026, 0.73) +
+        0.007 * folds +
+        0.006 * cuff +
+        0.003 * seam +
+        0.0045 * folds * ridge) *
+      (1 - 0.19 * T.MathUtils.smoothstep(t, 0.85, 1))
+    pos.setXYZ(i, x * radius, t * 0.287, z * radius * 0.93)
+    const shade =
+      (0.76 + folds * 0.178 * ridge + 0.25 * cuff + 0.17 * seam) *
+      (1 - 0.68 * T.MathUtils.smoothstep(t, 0.83, 1))
+    colors.push(shade, shade * 1.01, shade * 1.05)
+    uv.setY(i, t)
+  }
+  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geo.computeVertexNormals()
+  const coat = mesh(
+    hand,
+    geo,
+    lit(canvas, { bumpMap: canvas, bumpScale: 0.0023, shininess: 9, specular: 0x171816 }),
+    0.014,
+    -0.036,
+    0.119,
+  )
+  const up = new T.Vector3(0, 1, 0),
+    shoulder = new T.Vector3(),
+    flat = new T.Vector3(0, 0, -1)
+  const elbow = new T.Vector3(),
+    wrist = new T.Vector3(),
+    dir = new T.Vector3(),
+    pole = new T.Vector3()
+  return (eye, forward) => {
+    if (Math.hypot(forward.x, forward.z) > 0.22) flat.set(forward.x, 0, forward.z).normalize()
+    shoulder.copy(eye).addScaledVector(flat, -0.093)
+    shoulder.x -= side * 0.178 * flat.z
+    shoulder.z += side * 0.178 * flat.x
+    shoulder.y -= 0.225
+    hand.localToWorld(wrist.copy(coat.position))
+    dir.subVectors(shoulder, wrist)
+    const d = Math.max(0.075, dir.length())
+    dir.normalize()
+    pole.set(-side * flat.z - 0.34 * flat.x, -1.54, side * flat.x - 0.34 * flat.z)
+    pole.addScaledVector(dir, -dir.dot(pole)).normalize()
+    const f = T.MathUtils.clamp((d * d + 0.277 ** 2 - 0.316 ** 2) / (2 * d), -0.17, 0.275)
+    elbow
+      .copy(wrist)
+      .addScaledVector(dir, f)
+      .addScaledVector(pole, Math.sqrt(0.277 ** 2 - f * f))
+    hand.worldToLocal(elbow).sub(coat.position)
+    coat.scale.y = T.MathUtils.clamp(elbow.length() / 0.287, 0.72, 1.1)
+    coat.quaternion.setFromUnitVectors(up, elbow.normalize())
+  }
+}
+
 // Local frame: fingers extend down -Z, the thumb is uppermost and the
 // palm closes around the origin. Mirror the whole rig for the left glove.
 export function glove(parent, alloy, left = false) {
   const root = group(parent),
     hand = group(root)
   if (left) hand.scale.x = -1
-  const leather = lit(alloy[3], { bumpMap: alloy[3], bumpScale: 0.0015, shininess: 26, specular: 0x443e36 }),
-    weave = lit(alloy[2], { bumpMap: alloy[2], bumpScale: 0.0018, shininess: 13, specular: 0x252522 }),
+  const [meshTex, suede, ripstop] = alloy.field
+  const leather = lit(suede, { bumpMap: suede, bumpScale: 0.0018, shininess: 14, specular: 0x211e1a }),
+    weave = lit(meshTex, { bumpMap: meshTex, bumpScale: 0.0011, shininess: 12, specular: 0x161615 }),
     metal = lit(alloy[1])
   const b = new Batch(),
     bone = new T.Bone(),
@@ -18,6 +94,7 @@ export function glove(parent, alloy, left = false) {
     colors = [],
     uv = [],
     indices = [],
+    segments = [],
     joints = [],
     weights = []
   // Continuous leather surfaces blend into the next joint at the knuckle.
@@ -25,10 +102,16 @@ export function glove(parent, alloy, left = false) {
     for (let i = 0; i <= n; i++) {
       const a = (i * 2 * Math.PI) / n,
         k = positions.length / 3
-      positions.push(x + rx * Math.sin(a), y + ry * Math.cos(a), z)
+      const digit = n === 12
+      const piping = digit && (i === 1 || i === 5 || i === 7 || i === 11)
+      const bulge = digit ? 0.98 + 0.045 * Math.cos(a * 2 + v * 13) : 1
+      const pad = digit && i > 6 ? 1.08 : 1
+      positions.push(x + rx * Math.sin(a) * pad * bulge, y + ry * Math.cos(a) * bulge, z)
       uv.push(i / n, v)
-      const stitch = i === 3 || i === n - 3 ? 1.24 : 1
-      colors.push(tint * stitch, tint * stitch, tint * stitch)
+      segments.push(digit ? 1 : 0)
+      const fold = digit && (weight > 0.17 || weight === 0.15)
+      const tone = tint * (piping ? 1.02 : digit && i < 6 ? 0.35 : 0.66) * (fold ? 0.69 : 1)
+      colors.push(tone, tone * 0.97, tone * 0.92)
       joints.push(first, second, 0, 0)
       weights.push(1 - weight, weight, 0, 0)
       if (i && connect) indices.push(k - n - 2, k - n - 1, k, k, k - 1, k - n - 2)
@@ -119,6 +202,7 @@ export function glove(parent, alloy, left = false) {
   for (const [key, data, size] of [
     ['position', positions, 3],
     ['uv', uv, 2],
+    ['segment', segments, 1],
     ['color', colors, 3],
     ['skinWeight', weights, 4],
   ])
@@ -126,7 +210,52 @@ export function glove(parent, alloy, left = false) {
   geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(joints, 4))
   geo.setIndex(indices)
   geo.computeVertexNormals()
-  const skin = new T.SkinnedMesh(geo, leather)
+  // Stitch the palms and finger guards in the skin shader so that the
+  // reinforcement bends with the bones and costs no extra draws per digit.
+  const panels = leather.clone()
+  panels.customProgramCacheKey = () => 'ashford-glove'
+  panels.onBeforeCompile = (shader) => {
+    shader.uniforms.webbing = { value: meshTex }
+    shader.vertexShader =
+      'attribute float segment; varying float digit;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+      #include <begin_vertex>
+      digit=segment;
+    `,
+      )
+    shader.fragmentShader =
+      'varying float digit; uniform sampler2D webbing;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+      #include <map_fragment>
+      vec2 q=vMapUv;
+      float u=abs(q.x-.75)*3.8;
+      // Double-stitched suede across the heel of the palm and fingertips.
+      float distPalm=min(length(vec2(u,(q.y-.44)*3.3))-.51,
+                         length(vec2(u*1.3,(q.y-.814)*5.8))-.69);
+      float fold=abs(fract(q.y/.55-.07)-.46);
+      float distTip=max(u-.58,fold*1.77-.626);
+      float leatherPatch=max(abs(q.x-.25)*4.-.53,abs(q.y-.43)*2.8-.31);
+      float dist=mix(min(distPalm,leatherPatch),distTip,digit);
+      float aa=max(.009,fwidth(dist)*.65);
+      float pad=1.-smoothstep(-aa,aa,dist);
+      float rim=1.-smoothstep(0.,aa+.051,abs(dist));
+      float seam=1.-smoothstep(.012,.038+aa,abs(dist+.083));
+      float stitch=smoothstep(.15,.69,sin((q.x+q.y*.37)*313.));
+      vec3 textile=texture2D(webbing,q*mix(vec2(.86,1.),vec2(.33,.31),digit)).rgb;
+      diffuseColor.rgb=mix(diffuseColor.rgb*.43+textile*.084, textile*.69+diffuseColor.rgb*.13,pad);
+      diffuseColor.rgb*=1.-.75*rim;
+      diffuseColor.rgb+=vec3(.054,.048,.037)*seam*stitch;
+      float band=abs(fract(q.y/.55)-.082);
+      diffuseColor.rgb*=1.-.5*digit*(1.-smoothstep(.011,.062,band));
+      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.104,.126,.145);
+    `,
+      )
+  }
+  const skin = new T.SkinnedMesh(geo, panels)
   skin.add(bone)
   skin.bind(new T.Skeleton(bones))
   skin.frustumCulled = false
@@ -135,10 +264,10 @@ export function glove(parent, alloy, left = false) {
   for (let j = 0; j < 4; j++) {
     const y = 0.032 - j * 0.021
     b.ball(weave, 0x8b9195, 0.046, y, 0.004 + j * 0.003, 0.009, 0.0115, 0.018, 10)
-    b.ball(leather, 0xb2b3b5, 0.052, y, 0.006 + j * 0.003, 0.005, 0.009, 0.013, 8)
+    b.ball(leather, 0x787b78, 0.052, y, 0.006 + j * 0.003, 0.005, 0.009, 0.013, 8)
     b.ball(weave, 0xc4c3bf, 0.045, y * 0.87, 0.033, 0.008, 0.009, 0.019, 8)
   }
-  b.ball(leather, 0xdad9d4, 0.009, 0.017, 0.049, 0.02, 0.025, 0.024, 12)
+  b.ball(leather, 0x74716a, 0.007, 0.017, 0.049, 0.019, 0.025, 0.024, 12)
   for (let j = 0; j < 12; j++) {
     const t = j / 11
     b.ball(
@@ -166,8 +295,8 @@ export function glove(parent, alloy, left = false) {
   for (let i = 0; i < 3; i++) {
     const t = i - 1
     b.cyl(
-      leather,
-      i === 1 ? 0xa3a6a8 : 0x57575a,
+      weave,
+      i === 1 ? 0x85837b : 0x55524e,
       0.014,
       -0.026 - 0.011 * t,
       0.103 + 0.021 * t,
@@ -178,38 +307,58 @@ export function glove(parent, alloy, left = false) {
       24,
     )
   }
-  b.box(weave, 0x989998, 0.014, 0.011, 0.123, 0.049, 0.012, 0.03, 0, 0, 0, 0.48)
-  for (let j = -1; j <= 1; j++)
-    b.box(metal, 0xbfa478, 0.014 + 0.01 * j, 0.018, 0.126, 0.004, 0.002, 0.018, 0, 0, 0, 0.48)
-  b.build(hand)
-  // Soft termination instead of a flat end cap following the controller.
-  const sleeve = new T.CylinderGeometry(0.053, 0.039, 0.146, 24, 10, true)
-  const attr = sleeve.attributes.position,
-    color = []
-  for (let i = 0; i < attr.count; i++) {
-    const t = attr.getY(i) / 0.146 + 0.5
-    const fold = 1 + 0.055 * Math.sin(t * 24 + attr.getX(i) * 55)
-    attr.setXYZ(i, attr.getX(i) * fold, attr.getY(i), attr.getZ(i) * fold)
-    color.push(0.43, 0.48, 0.5, 1 - T.MathUtils.smoothstep(t, 0.23, 0.96))
+  // The cuff is woven around the wrist with stitched piping on both sides.
+  for (const side of [-1, 1]) {
+    const y = -0.026 - 0.005 * side,
+      z = 0.103 + 0.0099 * side
+    const seam = new T.TorusGeometry(0.0433, 0.00069, 4, 40)
+    b.add(leather, 0x928674, seam, 0.014, y, z, slope - Math.PI / 2)
+    for (let j = 0; j < 25; j++) {
+      const a = (j * Math.PI * 2) / 25
+      const stitch = new T.BoxGeometry(0.0043, 0.0011, 0.0013)
+      stitch.rotateY(a)
+      const radial = 0.04335 * Math.cos(a)
+      b.add(
+        leather,
+        0xc8beac,
+        stitch,
+        0.014 + 0.04335 * Math.sin(a),
+        y - Math.sin(slope) * radial,
+        z + Math.cos(slope) * radial,
+        slope,
+      )
+    }
   }
-  sleeve.setAttribute('color', new T.Float32BufferAttribute(color, 4))
-  sleeve.computeVertexNormals()
-  const cloth = mesh(
-    hand,
-    sleeve,
-    lit(alloy[3], { transparent: true, depthWrite: false, side: T.DoubleSide }),
-    0.012,
-    -0.068,
-    0.185,
-  )
-  cloth.rotation.x = slope
-
+  b.box(weave, 0x989998, 0.014, 0.011, 0.123, 0.049, 0.012, 0.03, 0, 0, 0, 0.48)
+  // Woven closure with a dull edge and contrasting lock stitch.
+  b.box(leather, 0x655e50, 0.014, 0.017, 0.126, 0.045, 0.004, 0.025, 0, 0, 0, 0.48)
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 9; i++) {
+      const z = 0.126 + side * 0.008
+      b.box(
+        weave,
+        0xfff1ce,
+        0.014 + (i - 4) * 0.0045,
+        0.0202 - side * 0.004,
+        z,
+        0.003,
+        0.0012,
+        0.0013,
+        0,
+        0,
+        0,
+        0.48,
+      )
+    }
+  }
+  b.build(hand)
+  const sleeve = jacket(hand, ripstop, left ? -1 : 1)
   const curls = new Float32Array(5).fill(left ? 0.14 : 1)
   function animate(dt, grasp, trigger, thumbTouch) {
     for (let j = 0; j < 5; j++) {
       const [base, middle, end] = digits[j]
       const requested = j === 0 ? trigger : j === 4 ? Math.max(grasp, thumbTouch * 0.64) : grasp
-      const goal = 0.085 + requested * 0.915 + (j < 4 ? j * 0.045 * (1 - requested) : 0)
+      const goal = 0.127 + requested * 0.873 + (j < 4 ? j * 0.057 * (1 - requested) : 0)
       curls[j] = T.MathUtils.damp(curls[j], goal, j === 0 ? 37 : 25 - j * 1.8, dt)
       const f = curls[j]
       if (j === 4) {
@@ -218,12 +367,12 @@ export function glove(parent, alloy, left = false) {
         end.rotation.set(-0.06 - 0.27 * f, -0.1 - 0.47 * f, 0)
       } else {
         const spread = (1.37 - j) * 0.105 * (1 - f)
-        base.rotation.set(spread, 0.09 + f * (0.67 + j * 0.035), 0)
-        middle.rotation.y = 0.08 + 1.02 * f
-        end.rotation.y = 0.06 + 0.91 * f * f
+        base.rotation.set(spread, 0.05 + f * (0.78 + j * 0.032), 0)
+        middle.rotation.y = 0.102 + (1.09 - 0.026 * j) * f
+        end.rotation.y = 0.085 + 0.8 * f * f
       }
     }
   }
   animate(1, left ? 0 : 1, left ? 0 : 0.45, 0)
-  return { root, animate, curls }
+  return { root, animate, curls, sleeve }
 }

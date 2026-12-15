@@ -11,12 +11,12 @@ function wornAlloy(map, wear, bright = false) {
     bumpMap: wear,
     bumpScale: 0.00042,
     shininess: bright ? 64 : 39,
-    specular: bright ? 0x969897 : 0x5b6264,
+    specular: bright ? 0x696a67 : 0x464749,
   })
   mat.customProgramCacheKey = () => 'ashford-metal'
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.scratches = { value: wear }
-    shader.uniforms.polish = { value: bright ? 0.88 : 0.53 }
+    shader.uniforms.polish = { value: bright ? 0.61 : 0.43 }
     shader.vertexShader =
       'varying vec3 propBevel;\n' +
       shader.vertexShader.replace(
@@ -37,8 +37,10 @@ function wornAlloy(map, wear, bright = false) {
       float edge=smoothstep(.02,.45,1.-max(max(propBevel.x,propBevel.y),propBevel.z));
       float nick=smoothstep(.046,.23,wornTex.g);
       float scuff=clamp(.81*nick+edge*(.48+1.52*wornTex.g),0.,1.);
-      diffuseColor.rgb*=.79+1.4*wornTex;
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.501,.451),scuff*.65);
+      // Vary the direction and scale of the brushed finish at the bevels.
+      float grain=texture2D(scratches,vMapUv*vec2(.48,2.55)).g;
+      diffuseColor.rgb*=vec3(.87,.902,.92)*(.63+1.4*wornTex+grain*.63);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.365,.355,.323),scuff*.55);
     `,
         )
         .replace(
@@ -53,6 +55,8 @@ function wornAlloy(map, wear, bright = false) {
       vec3 steelRoom=mix(vec3(.006,.005,.004),vec3(.047,.068,.085),top);
       steelRoom+=vec3(.23,.311,.32)*strip;
       steelRoom+=side*(ref.x<0.?vec3(.106,.035,.013):vec3(.07,.106,.118));
+      float nearHand=1.-smoothstep(.43,1.19,length(vViewPosition));
+      outgoingLight+=diffuseColor.rgb*vec3(.081,.094,.106)*nearHand;
       outgoingLight+=steelRoom*(.24+.88*scuff+.64*grazing)*polish;
       #include <opaque_fragment>
     `,
@@ -152,7 +156,7 @@ export function magazine(parent, alloy) {
 function marking(id) {
   const code = designs[id][4]
   const t = texture(512, 156, (c) => {
-    c.fillStyle = '#e4d8bb'
+    c.fillStyle = '#d1cabb'
     c.font = '62px Anton'
     c.fillText('ASHFORD   /   ' + id.toUpperCase(), 12, 76, 480)
     c.fillRect(12, 88, 478, 4)
@@ -162,7 +166,7 @@ function marking(id) {
     for (let i = 0; i < 950; i++) c.fillRect((i * 97) % 512, (i * i * 17 + i) % 156, i % 13, 2)
   })
   t.anisotropy = 4
-  return new T.MeshPhongMaterial({ map: t, transparent: true, opacity: 0.67, depthWrite: false })
+  return new T.MeshPhongMaterial({ map: t, transparent: true, opacity: 0.56, depthWrite: false })
 }
 function build(alloy, id) {
   const [length, width, tint, paint] = designs[id]
@@ -174,7 +178,7 @@ function build(alloy, id) {
     upper = group(base),
     b = new Batch(),
     panel = bevel(b)
-  const blue = wornAlloy(alloy[0], alloy.wear)
+  const blue = wornAlloy(alloy.field[3], alloy.wear)
   const steel = wornAlloy(alloy[1], alloy.wear, true)
   const rubber = lit(alloy[2], { shininess: 14, specular: 0x292325, bumpMap: alloy[2], bumpScale: 0.0015 })
   const leather = lit(alloy[3], { shininess: 21, specular: 0x36312a, bumpMap: alloy[3], bumpScale: 0.0011 })
@@ -194,7 +198,7 @@ function build(alloy, id) {
   tube(steel, 0x8a8882, 0, 0.018, 0.122, 0.011, 0.005)
   tube(blue, coal, 0, 0.018, 0.125, 0.006, 0.002, 8)
   for (const a of [-1, 1]) {
-    panel(steel, tint, a * w, 0.016, -0.061, 0.006, 0.051, 0.161, 0.003)
+    panel(blue, tint, a * w, 0.016, -0.061, 0.006, 0.051, 0.161, 0.003)
     for (let i = 0; i < 8; i++) {
       const z = 0.095 - i * 0.009
       b.box(blue, 0x363b40, a * w, 0.015, z, 0.003, 0.056, 0.004, 0, 0, 0, -0.29)
@@ -205,9 +209,19 @@ function build(alloy, id) {
     panel(blue, gunmetal, a * 0.019, 0.071, 0.074, 0.022, 0.024, 0.036, 0.003, 0, -a * 0.1)
     tube(steel, 0xe9dfc0, a * 0.017, 0.073, 0.093, 0.003, 0.002)
   }
+  // Small embossed lips and inset wear lines break up the flat side panel.
+  for (const a of [-1, 1]) {
+    for (const side of [-1, 1]) {
+      const height = 0.016 + side * 0.022
+      b.box(blue, 0x292827, a * (w + 0.0031), height, -0.061, 0.0007, 0.0018, 0.147)
+      b.box(steel, 0x93918b, a * (w + 0.0032), height + 0.0009, -0.061, 0.0007, 0.00054, 0.147)
+    }
+    for (let i = 0; i < 4; i++)
+      b.box(blue, 0x373737, a * (w + 0.003), 0.015, -0.116 + i * 0.003, 0.001, 0.022, 0.001, 0, 0, 0, 0.2)
+  }
   const stamp = marking(id)
   for (const a of [-1, 1]) {
-    const label = mesh(upper, new T.PlaneGeometry(0.121, 0.037), stamp, (w + 0.0034) * a, 0.017, -0.059)
+    const label = mesh(upper, new T.PlaneGeometry(0.084, 0.025), stamp, (w + 0.0034) * a, 0.017, -0.059)
     label.rotation.y = a * H
   }
   if (!compact && !twin) {

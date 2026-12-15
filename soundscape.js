@@ -192,6 +192,20 @@ export function createMix(ctx, out) {
       case 'chime':
         clip('bell', 0.31, null, 0.55)
         return clip('murmur', 0.19, p, 1.25)
+      case 'listen':
+        hushUntil = now + 2.2
+        ambience.gain.setTargetAtTime(0.027, now, 0.12)
+        clip('breath', 0.35, p, 0.77)
+        return clip('scrape', 0.2, p, 0.61, 0.08)
+      case 'neckTurn':
+        hushUntil = now + 1.02
+        clip('snap', 0.44, p, 0.62)
+        clip('scrape', 0.29, p, 1.72, 0.144)
+        return clip('murmur', 0.21, p, 0.74, 0.25)
+      case 'pursuit':
+        clip('step', 0.43, p, 0.97)
+        clip('step', 0.52, p, 1.06, 0.154)
+        return clip('snarl', 0.42, p, 0.69, 0.057)
       case 'foreboding':
         // Make space for the movement cue before the sudden entrance.
         hushUntil = now + 1.4
