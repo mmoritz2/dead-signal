@@ -249,6 +249,30 @@ export function createMix(ctx, out) {
         clip('step', 0.43, p, 0.97)
         clip('step', 0.52, p, 1.06, 0.154)
         return clip('snarl', 0.42, p, 0.69, 0.057)
+      case 'mourn':
+        hushUntil = now + 2.1
+        ambience.gain.setTargetAtTime(0.017, now, 0.113)
+        clip('breath', 0.35, p, 0.68)
+        return clip('murmur', 0.17, p, 1.33, 0.207)
+      case 'gasp':
+        clip('breath', 0.33, p, 1.79)
+        return clip('lock', 0.13, p, 0.61, 0.113)
+      case 'uncover':
+        clip('veil', 0.41, p, 1.77)
+        clip('snap', 0.33, p, 0.67, 0.025)
+        return clip('snarl', 0.41, p, 0.66, 0.11)
+      case 'echoStep':
+        hushUntil = now + 1.93
+        ambience.gain.setTargetAtTime(0.018, now, 0.091)
+        clip('step', 0.28, p.chorus[0], 0.8)
+        return clip('step', 0.17, p, 1.35, 0.22)
+      case 'doubleKnock':
+        clip('lock', 0.29, p, 1.12)
+        return clip('lock', 0.36, p, 0.72, 0.124)
+      case 'split':
+        clip('fall', 0.38, p.chorus[0], 0.64)
+        clip('rush', 0.43, p, 1.37, 0.03)
+        return clip('snarl', 0.38, p, 1.45, 0.109)
       case 'winch':
         hushUntil = now + 1.58
         ambience.gain.setTargetAtTime(0.028, now, 0.046)

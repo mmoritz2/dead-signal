@@ -9,8 +9,8 @@ function wornAlloy(map, alloy, bright = false) {
   const wear = alloy.wear
   if (!wear) return lit(map)
   const mat = lit(map, {
-    bumpMap: map,
-    bumpScale: 0.00034,
+    bumpMap: alloy.nightshift[3],
+    bumpScale: bright ? 0.00023 : 0.00041,
     shininess: bright ? 86 : 61,
     specular: bright ? 0x696a67 : 0x464749,
   })
@@ -19,6 +19,7 @@ function wornAlloy(map, alloy, bright = false) {
     shader.uniforms.roomProbe = alloy.environment
     shader.uniforms.palms = { value: alloy.palms }
     shader.uniforms.scratches = { value: wear }
+    shader.uniforms.patina = { value: alloy.nightshift[3] }
     shader.uniforms.polish = { value: bright ? 0.64 : 0.46 }
     shader.vertexShader =
       'varying vec3 propBevel,propWorld;\n' +
@@ -31,7 +32,7 @@ function wornAlloy(map, alloy, bright = false) {
     `,
       )
     shader.fragmentShader =
-      'varying vec3 propBevel,propWorld; uniform samplerCube roomProbe;uniform vec3 palms[2];uniform sampler2D scratches;uniform float polish;\n' +
+      'varying vec3 propBevel,propWorld; uniform samplerCube roomProbe;uniform vec3 palms[2];uniform sampler2D scratches,patina;uniform float polish;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -46,6 +47,12 @@ function wornAlloy(map, alloy, bright = false) {
       // Dark oxide stays intact on flat fields. Only the corners polish through.
       diffuseColor.rgb*=vec3(.77,.83,.9)*(.76+1.15*wornTex+grain*.42);
       diffuseColor.rgb+=vec3(.14,.134,.123)*scuff*(.53+brushing);
+      vec3 finish=texture2D(patina,vMapUv).rgb;
+      float rub=smoothstep(.026,.22,finish.g);
+      float fleck=smoothstep(.15,.44,finish.g);
+      // Keep grime on the flats and a thin line of exposed metal on edges.
+      diffuseColor.rgb*=.61+.51*rub+.18*edge;
+      diffuseColor.rgb+=finish*(.29+.26*edge+.49*fleck);
       float oil=clamp(.27+1.42*diffuseColor.g+brushing*.36,0.,1.);
     `,
         )
@@ -77,7 +84,7 @@ function wornAlloy(map, alloy, bright = false) {
       }
       #endif
       // Blend a soft concourse reflection with the current room's light.
-      float blur=clamp(3.8-2.5*oil-1.4*scuff, .7, 3.6);
+      float blur=clamp(4.3-2.5*oil-1.4*scuff-1.34*rub, .7, 3.6);
       vec3 station=textureLod(roomProbe,ref,blur).rgb;
       steelRoom=.54*steelRoom+min(station*1.42,vec3(.48));
       // Fingerprints interrupt the clear coat, even across polished corners.
@@ -88,6 +95,10 @@ function wornAlloy(map, alloy, bright = false) {
       float film=(.21+.39*oil+.46*scuff+.35*grazing)*(1.-.34*prints);
       steelRoom*=1.-.4*prints;
       outgoingLight+=(steelRoom*(.17+.66*scuff+.67*grazing)+min(liveReflection,vec3(.21))*film)*polish;
+      // Wear scatters the long fluorescent reflection into shorter streaks.
+      float sheen=pow(saturate(1.-abs(ref.y-.63)),13.);
+      outgoingLight+=vec3(.056,.071,.087)*sheen*(.17+rub+fleck)*nearHand;
+      outgoingLight*=.82+.23*rub+.19*fleck;
       float palm=min(distance(propWorld,palms[0]),distance(propWorld,palms[1]));
       outgoingLight*=mix(.32,1.,smoothstep(.034,.113,palm));
       #include <opaque_fragment>
@@ -188,9 +199,11 @@ export function magazine(parent, alloy) {
 function marking(id) {
   const code = designs[id][4]
   const t = texture(512, 156, (c) => {
-    c.fillStyle = '#d1cabb'
+    c.fillStyle = '#ddd2bd'
     c.font = '62px Anton'
-    c.fillText('ASHFORD   /   ' + id.toUpperCase(), 12, 76, 480)
+    c.fillText('ASHFORD   /   ' + id.toUpperCase(), 12, 76, 478)
+    for (let j = 0; j < 23; j++) c.fillRect(345 + 6 * j, 102, 1 + ((j * 17 + Number(code)) % 4), 34)
+    c.fillStyle = '#a8a69d'
     c.fillRect(12, 88, 478, 4)
     c.font = 'bold 34px monospace'
     c.fillText('A T R   -   ' + code + '   0' + code + '4', 16, 136)
@@ -198,7 +211,7 @@ function marking(id) {
     for (let i = 0; i < 950; i++) c.fillRect((i * 97) % 512, (i * i * 17 + i) % 156, i % 13, 2)
   })
   t.anisotropy = 4
-  return new T.MeshPhongMaterial({ map: t, transparent: true, opacity: 0.56, depthWrite: false })
+  return new T.MeshPhongMaterial({ map: t, transparent: true, opacity: 0.74, depthWrite: false })
 }
 function build(alloy, id) {
   const [length, width, tint, paint] = designs[id]
@@ -364,6 +377,23 @@ function build(alloy, id) {
           b.cyl(blue, coal, a * 0.014, 0.076, 0.008 - j * 0.081 - (i - j * 0.5) * 0.019, 0.005, 0.002)
     }
   }
+  // Scuffed enamel inlay, beveled trim and a worn inventory stripe on
+  // the camera-facing side of the fictional Ashford collection.
+  const enamelTint = compact ? 0xa69b79 : twin ? 0xaa7454 : 0x878675
+  for (const side of [-1, 1]) {
+    panel(blue, 0x393c3d, side * (w - 0.005), 0.015, 0.107, 0.006, 0.048, 0.024, 0.002, 0, -side * 0.11)
+    for (const j of [-1, 1]) {
+      tube(steel, 0x9f9888, side * w * 0.68, 0.014 + j * 0.021, 0.12, 0.0039, 0.004, 12)
+      tube(blue, 0x39383b, side * w * 0.68, 0.014 + j * 0.021, 0.122, 0.0021, 0.002, 6)
+    }
+    panel(steel, 0x9a9b97, side * (w - 0.002), 0.047, -0.058, 0.004, 0.004, 0.156, 0.0016)
+    for (let j = 0; j < 3; j++) {
+      const z = -0.142 + j * 0.006
+      b.box(blue, enamelTint, side * (w + 0.0033), 0.018, z, 0.0013, 0.039, 0.0032, 0, 0, 0, -0.32)
+    }
+  }
+  b.add(steel, 0x82817d, new T.TorusGeometry(0.009, 0.0014, 5, 18), 0, 0.018, 0.125)
+  tube(blue, 0x16191a, 0, 0.018, 0.126, 0.0049, 0.002, 14)
   b.build(upper)
   // Layered lower silhouette, hand-worn leather and cross-hatched rubber.
   panel(blue, gunmetal, 0, -0.041, -0.029, 2 * w + 0.004, 0.044, 0.26, 0.008)
@@ -382,6 +412,26 @@ function build(alloy, id) {
     pin(a * (w + 0.002), -0.038, 0.058, 0.006)
     for (let j = 0; j < 4; j++)
       b.box(steel, gunmetal, a * 0.041, -0.064, mz + 0.025 - j * 0.017, 0.003, 0.021, 0.005)
+  }
+  // Folded, cloth-bound lower edge. Individual stitches catch the light
+  // as the glove rolls away from the housing.
+  for (const side of [-1, 1]) {
+    panel(
+      leather,
+      wrap || twin ? 0xa07a54 : 0x6b706c,
+      side * (w + 0.001),
+      -0.043,
+      -0.045,
+      0.005,
+      0.019,
+      0.181,
+      0.002,
+    )
+    for (let i = 0; i < 16; i++) {
+      const z = 0.038 - i * 0.011
+      b.box(rubber, 0x302a23, side * (w + 0.0034), -0.042, z, 0.001, 0.004, 0.009)
+      b.box(steel, 0x978776, side * (w + 0.004), -0.042, z, 0.0008, 0.0013, 0.006, 0, 0, 0, 0.17)
+    }
   }
   const brace = braceZ(id)
   if (!compact) {

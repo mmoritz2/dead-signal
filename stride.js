@@ -7,7 +7,8 @@ const ease = (x) => {
   return t * t * (3 - 2 * t)
 }
 export function stepLength(m) {
-  return (m.fast ? 1.52 : m.heavy ? 1.14 : 1.23) * m.scale
+  const cadence = [1, 0.949, 1.038, 0.912][(m.id ?? 0) % 4]
+  return (m.fast ? 1.52 : m.heavy ? 1.14 : 1.23) * m.scale * cadence
 }
 
 // Integrate secondary motion in simulation time, including the double
@@ -17,6 +18,22 @@ export function transferWeight(m, dt, previousAngle, previousSpeed, heel) {
   const b = (m.balance ??= { drop: 0, velocity: 0, tilt: 0, bank: 0, twist: 0, head: 0, arm: 0 })
   if (dt <= 0) return
   const side = m.id % 2 ? 1 : -1
+  // A bad foot occasionally collapses on contact. Time the recovery in
+  // seconds so that slowing down for the weight shift can't stall the pose.
+  const period = 6 + 2 * ((m.id ?? 0) % 3)
+  const half = Math.floor(m.stride / PI)
+  const badHeel = (half + 2 * Math.floor((m.id ?? 0) / 3)) % period === (side === 1 ? 1 : 2)
+  const duration = m.fast ? 0.42 : m.heavy ? 0.81 : 0.69
+  if (heel && badHeel && m.pace > 0.52 && !m.attack && !m.stun && !m.boss) b.misstep = duration
+  b.misstep = max(0, (b.misstep || 0) - dt)
+  const phase = 1 - b.misstep / duration
+  const pulse = (a, peak, end) => ease((phase - a) / (peak - a)) * (1 - ease((phase - peak) / (end - peak)))
+  const amount = (m.fast ? 0.51 : m.heavy ? 0.74 : 1) * clamp((m.pace || 0) / 0.61, 0, 1)
+  b.knee = amount * pulse(0, 0.24, 0.67)
+  b.chest = amount * (pulse(0.05, 0.35, 0.76) - 0.26 * pulse(0.64, 0.83, 1))
+  b.neck = amount * (pulse(0.16, 0.43, 0.84) - 0.19 * pulse(0.75, 0.9, 1))
+  b.brace = amount * pulse(0.11, 0.48, 1)
+  b.catchUp = amount * pulse(0.38, 0.64, 0.93)
   if (heel) {
     const foot = cos(m.stride) > 0 ? -1 : 1
     b.velocity -= min(m.pace, 2.8) * (0.17 + (foot === side ? 0.078 : 0)) * (m.heavy ? 1.48 : 1)
@@ -28,7 +45,8 @@ export function transferWeight(m, dt, previousAngle, previousSpeed, heel) {
   const rebound = (b.drop * cos(w * dt) + (v * sin(w * dt)) / w) * damping
   b.velocity = (v * cos(w * dt) - w * b.drop * sin(w * dt)) * damping - 7 * rebound
   b.drop = clamp(rebound, -0.039, 0.027)
-  const turn = clamp((m.angle - previousAngle) / dt, -4, 4)
+  const change = m.angle - previousAngle
+  const turn = clamp(atan2(sin(change), cos(change)) / dt, -4, 4)
   const accel = clamp((m.pace - previousSpeed) / dt, -9, 9)
   const damp = (x, target, k) => x + (target - x) * (1 - Math.exp(-k * dt))
   b.tilt = damp(b.tilt, accel * 0.016, 7)
@@ -93,7 +111,9 @@ export function plantFoot(leg, m, walk, run, drag, hips, fall, fold) {
     (0.39 * toe - (phase < 0.11 ? 1 - ease(phase / 0.11) : ease((swing - 0.72) / 0.28)) * 0.145) *
     (1 - 0.65 * drag) *
     walk
-  const lift = arc * (0.094 + 0.102 * run - 0.087 * drag) * walk + max(0.147 * roll, -0.061 * roll)
+  const catchStep = side === (m.id % 2 ? 1 : -1) ? 0 : (m.balance?.catchUp ?? 0)
+  const lift =
+    arc * (0.094 + 0.102 * run - 0.087 * drag + 0.087 * catchStep) * walk + max(0.147 * roll, -0.061 * roll)
   const down = hips.y - 0.101 - lift
   const lateral = x - side * 0.092 - hips.x
   const forward = z - hips.z

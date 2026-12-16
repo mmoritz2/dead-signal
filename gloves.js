@@ -33,7 +33,9 @@ function jacket(hand, canvas, side) {
     const shade =
       (0.71 + folds * 0.178 * ridge + 0.25 * cuff + 0.17 * seam) *
       (1 - 0.68 * T.MathUtils.smoothstep(t, 0.83, 1))
-    colors.push(shade, shade * 1.01, shade * 1.05)
+    // A faded ochre thread catches light along the folded cuff.
+    const selvage = t > 0.092 && t < 0.116 ? 1 : 0
+    colors.push(shade + 0.74 * selvage, shade * 1.01 + 0.37 * selvage, shade * 1.05 - 0.17 * selvage)
     uv.setY(i, t)
   }
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
@@ -46,6 +48,10 @@ function jacket(hand, canvas, side) {
     -0.036,
     0.119,
   )
+  // The folded elbow overlaps both pieces. Match the upper sleeve to
+  // the shoulder in the mirrored hand frame, including left-handed poses.
+  const upper = mesh(hand, geo, coat.material)
+  const upperAxis = new T.Vector3()
   const up = new T.Vector3(0, 1, 0),
     shoulder = new T.Vector3(),
     flat = new T.Vector3(0, 0, -1)
@@ -73,6 +79,11 @@ function jacket(hand, canvas, side) {
     hand.worldToLocal(elbow).sub(coat.position)
     coat.scale.y = T.MathUtils.clamp(elbow.length() / 0.287, 0.72, 1.1)
     coat.quaternion.setFromUnitVectors(up, elbow.normalize())
+    upper.position.copy(coat.position).addScaledVector(elbow, 0.224 * coat.scale.y)
+    upperAxis.copy(hand.worldToLocal(shoulder)).sub(upper.position)
+    upper.visible = upperAxis.lengthSq() > 0.0025 && eye.distanceToSquared(wrist) > 0.048
+    upper.scale.set(1.31, Math.min(1.48, upperAxis.length() / 0.287), 1.34)
+    upper.quaternion.setFromUnitVectors(up, upperAxis.normalize())
   }
 }
 
@@ -156,8 +167,9 @@ export function glove(parent, alloy, left = false) {
     hand = group(root)
   if (left) hand.scale.x = -1
   const [meshTex] = alloy.field
-  const [suede, , ripstop] = alloy.patrol
-  const leather = lit(suede, { bumpMap: suede, bumpScale: 0.00087, shininess: 31, specular: 0x35312b }),
+  const suede = alloy.nightshift[2],
+    ripstop = alloy.patrol[2]
+  const leather = lit(suede, { bumpMap: suede, bumpScale: 0.00056, shininess: 43, specular: 0x35312b }),
     weave = lit(meshTex, { bumpMap: meshTex, bumpScale: 0.0011, shininess: 12, specular: 0x161615 }),
     metal = lit(alloy[1])
   const b = new Batch(),
@@ -286,6 +298,48 @@ export function glove(parent, alloy, left = false) {
     }
     digits.push(chain)
   }
+  // Each leather gusset bridges two finger roots with independent weights.
+  for (let i = 0; i < 3; i++) {
+    const rootA = 1 + 3 * i,
+      rootB = rootA + 3
+    const y = 0.022 - i * 0.022
+    const z = [-0.014, -0.012, -0.006][i]
+    for (let k = 0; k <= 5; k++) {
+      const f = k / 5
+      ring(
+        12,
+        k > 0,
+        0.033,
+        y,
+        z + 0.019 - 0.029 * f,
+        0.014 * (1 - 0.39 * f),
+        0.015 * (1 - 0.6 * f),
+        0.1 + 0.13 * f,
+        0.65 - 0.23 * f,
+        rootA,
+        rootB,
+        0.5,
+      )
+    }
+  }
+  for (let i = 0; i <= 9; i++) {
+    const f = i / 9,
+      r = Math.sin(f * Math.PI) ** 0.55
+    ring(
+      24,
+      i > 0,
+      0.011 + 0.005 * f,
+      0.011 + 0.012 * f,
+      0.079 - 0.066 * f,
+      0.012 * r,
+      0.023 * r,
+      0.21 + 0.36 * f,
+      0.83,
+      0,
+      13,
+      0.39 * r,
+    )
+  }
   const geo = new T.BufferGeometry()
   for (const [key, data, size] of [
     ['position', positions, 3],
@@ -339,17 +393,23 @@ export function glove(parent, alloy, left = false) {
       vec3 textile=texture2D(webbing,q*mix(vec2(.86,1.),vec2(.33,.31),digit)).rgb;
       vec3 hide=texture2D(map, q*mix(vec2(1.,.93),vec2(.42,.46),digit)).rgb;
       float val=dot(hide,vec3(.41,.45,.14));
-      vec3 palm=vec3(.81,.67,.49)*val*.96+vec3(.016,.014,.012);
+      vec3 palm=hide*vec3(.77,.75,.68)+vec3(.008,.007,.006);
+      // Cross-grain across the heel and thumb web.
+      float compressionLine=q.y-.53-.17*sin(7.1*q.x+1.36*tension);
+      float webJoin=(1.-digit)*smoothstep(.39,.64,q.x)*(1.-smoothstep(.0,.023,abs(compressionLine)));
+      palm*=1.-.59*webJoin;
       float distal=digit*smoothstep(.86,1.15,q.y);
       float inside=smoothstep(.42,.64,q.x);
       float reinforcement=clamp(.16*inside+.91*pad+.68*distal,0.,1.);
-      vec3 weave=vec3(.009,.011,.013)+textile*vec3(.48,.47,.46);
+      vec3 weave=vec3(.008,.01,.012)+textile*vec3(.39,.43,.43);
       diffuseColor.rgb=mix(weave,palm,reinforcement)*(.42+.83*vColor.rgb);
       float line=abs(abs(q.x-.5)-.263);
       float pipe=digit*(1.-smoothstep(.008,.025+aa,line));
       float tape=digit*(1.-smoothstep(.105,.134+aa,abs(q.x-.244)))*(1.-distal);
       float ridge=sin(184.*q.y);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.019,.021,.022)+textile*(.23+.13*ridge),tape);
+      float scuffed=smoothstep(.024,.156,val)*(.37+.63*pad);
+      diffuseColor.rgb+=scuffed*vec3(.036,.023,.013);
       diffuseColor.rgb*=1.-.71*rim-.22*pipe;
       diffuseColor.rgb+=vec3(.107,.084,.053)*(seam*stitch+pipe*.63*smoothstep(.13,.56,sin(230.*q.y)));
       float band=abs(fract(q.y/.55+.5)-.5);
@@ -368,6 +428,9 @@ export function glove(parent, alloy, left = false) {
         .replace(
           '#include <opaque_fragment>',
           `
+      vec3 wetReflect=reflect(-normalize(vViewPosition),normal);
+      float softbox=pow(max(0.,1.-abs(wetReflect.y-.56)),9.);
+      outgoingLight+=vec3(.016,.02,.021)*softbox*reinforcement*(.28+scuffed);
       float fuzz=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);
       outgoingLight+=vec3(.016,.022,.026)*fuzz*(.32+val+pad*.28)*(.7+.44*normal.y);
       #include <opaque_fragment>
@@ -385,6 +448,54 @@ export function glove(parent, alloy, left = false) {
     b.ball(weave, 0x8b9195, 0.046, y, 0.004 + j * 0.003, 0.009, 0.0115, 0.018, 10)
     b.ball(leather, 0x787b78, 0.052, y, 0.006 + j * 0.003, 0.005, 0.009, 0.013, 8)
     b.ball(weave, 0xc4c3bf, 0.045, y * 0.87, 0.033, 0.008, 0.009, 0.019, 8)
+  }
+  // Back-of-hand ribs are low relief. Add them to the existing material batches.
+  const line = (material, color, points, r) =>
+    b.add(
+      material,
+      color,
+      new T.TubeGeometry(new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p))), 9, r, 5, false),
+      0,
+      0,
+      0,
+    )
+  for (let i = -1; i <= 1; i++) {
+    const y = 0.021 * i
+    line(
+      leather,
+      0xc0b5a0,
+      [
+        [0.051, y, 0.018],
+        [0.053, y, 0.036],
+        [0.049, y * 0.92 - 0.003, 0.052],
+        [0.046, y * 0.85 - 0.008, 0.069],
+      ],
+      0.00125,
+    )
+  }
+  for (const dir of [-1, 1]) {
+    line(
+      weave,
+      0xafa491,
+      [
+        [0.036, dir * 0.043, 0.006],
+        [0.032, dir * 0.046, 0.028],
+        [0.026, dir * 0.041 - 0.004, 0.055],
+        [0.021, dir * 0.036 - 0.009, 0.082],
+      ],
+      0.0025,
+    )
+    line(
+      leather,
+      0xf2d9ad,
+      [
+        [0.035, dir * 0.044, 0.006],
+        [0.03, dir * 0.047, 0.028],
+        [0.024, dir * 0.042 - 0.004, 0.055],
+        [0.019, dir * 0.037 - 0.009, 0.082],
+      ],
+      0.0008,
+    )
   }
   b.ball(weave, 0x92918c, 0.009, 0.015, 0.047, 0.021, 0.029, 0.028, 16)
   for (let j = 0; j < 12; j++) {
@@ -469,6 +580,16 @@ export function glove(parent, alloy, left = false) {
         0.48,
       )
     }
+  }
+  // Narrow woven keepers and a scuffed brass clasp on the working wrist.
+  if (!left) {
+    for (const a of [-1, 1]) {
+      b.box(metal, 0xd8bf91, 0.014 + a * 0.017, 0.021, 0.128, 0.003, 0.004, 0.028, 0, 0, 0, 0.48)
+      b.box(metal, 0x8f8166, 0.014, 0.021 - a * 0.006, 0.128 + a * 0.011, 0.037, 0.004, 0.003, 0, 0, 0, 0.48)
+    }
+    b.box(weave, 0x918274, 0.014, 0.021, 0.127, 0.025, 0.004, 0.031, 0, 0, 0, 0.48)
+    for (let i = 0; i < 7; i++)
+      b.box(leather, 0xe2ddc4, 0.014 + (i - 3) * 0.003, 0.025, 0.125, 0.0018, 0.001, 0.001, 0, 0, 0, 0.48)
   }
   b.build(hand)
   const sleeve = jacket(hand, ripstop, left ? -1 : 1)

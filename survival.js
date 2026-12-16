@@ -1537,6 +1537,78 @@ function witness(s, m, dt) {
 
 // The Inversion and the Vigil keep the original approach lane even when the
 // viewer moves. Test the lane again before any rush, including the sides.
+// The Mourner listens for the player before uncovering her face. In Double
+// Exposure a body drops as a second silhouette breaks from behind its shoulder.
+// Both actors stay on the original approach, so a sidestep can evade them.
+function nightFright(s, m, dt) {
+  const t = m.age,
+    twin = m.kind === 9
+  const finish = () => {
+    s.fright = null
+    s.frightIn = 4.7 + 3.2 * s.random()
+  }
+  const valid = (p) => {
+    const d = dist(s.p, p)
+    return d > 1.13 && d < 5.75 && clear(s, s.p, p, 0.18)
+  }
+  if (!valid(m) || s.mobs.some((n) => dist(n, s.p) < 1.68)) return finish()
+  const ease = (x, a, b) => {
+    const u = clamp((x - a) / (b - a), 0, 1)
+    return u * u * (3 - 2 * u)
+  }
+  const stare = ((m.x - s.p.x) * s.view.x + (m.z - s.p.z) * s.view.z) / Math.max(0.01, dist(m, s.p))
+  if (m.phase === 'listen') {
+    m.focus = clamp(m.focus + dt * (stare > 0.949 ? 1 : -0.7), 0, 0.6)
+    if (t > 0.28 && (m.focus > 0.25 || t > 1.04)) {
+      m.phase = 'twitch'
+      m.cue = t
+      s.emit(twin ? 'doubleKnock' : 'gasp', twin ? m.chorus[0] : m)
+    }
+  }
+  const age = m.cue == null ? -1 : t - m.cue
+  const launch = twin ? 0.365 : 0.537
+  const chase = age - launch
+  const easeIn = ease(chase, 0, twin ? 0.405 : 0.45)
+  const escape = ease(chase, 0.672, 1.027)
+  const distance = 1.886 * easeIn
+  const lane = twin
+    ? 0.715 * ease(age, 0.25, 0.5) * (1 - ease(chase, 0.13, 0.44))
+    : 0.135 * Math.sin(easeIn * Math.PI)
+  const sweep = m.side * lane
+  const oldX = m.x,
+    oldZ = m.z
+  m.x = m.fromX - distance * m.fx - m.fz * sweep
+  m.z = m.fromZ - distance * m.fz + m.fx * sweep
+  if (!valid(m) || !clear(s, { x: oldX, z: oldZ }, m, 0.16)) return finish()
+  if (twin) {
+    const decoy = m.chorus[0]
+    decoy.age = t
+    decoy.turn = ease(age, 0, 0.31)
+    decoy.fold = ease(chase, -0.039, 0.32)
+    decoy.fade = ease(chase, 0.12, 0.55)
+    decoy.hidden = !valid(decoy)
+    if (decoy.hidden && chase < 0) return finish()
+  }
+  m.unfold = ease(chase, -0.062, 0.147)
+  m.reveal = ease(age, 0.009, 0.164)
+  m.stride = (distance * 2 * Math.PI) / stepLength(m)
+  m.moving = Math.sin(Math.PI * easeIn)
+  m.pace = m.moving * 3.91
+  m.angle = Math.atan2(-m.fx, -m.fz) + m.side * lane * 0.64
+  m.lift = twin ? 0.109 * m.moving : 0.053 * m.moving
+  m.attack = clamp(1.65 - (chase + 0.117), 0, 1.65)
+  m.fade = escape
+  if (chase >= 0 && m.phase === 'twitch') {
+    m.phase = 'rush'
+    s.emit(twin ? 'split' : 'uncover', m)
+  }
+  if (chase > 0.277 && !m.burst) {
+    m.burst = true
+    s.emit('jolt', m)
+  }
+  if (escape > 0) m.phase = 'recoiling'
+  if (escape >= 1) finish()
+}
 function specialFright(s, m) {
   const t = m.age,
     inverted = m.kind === 6
@@ -1631,16 +1703,15 @@ function tickFright(s, dt) {
     const forward = Math.atan2(s.view.x, -s.view.z)
     const side = s.random() < 0.5 ? 1 : -1
     const witnessDue = s.frightCount % 4 === 0 && s.time > 1 && (s.frightCount > 0 || s.frightKind < 0)
-    const sequence = s.frightCount % 8
-    const kind = s.narrowLane
-      ? 6
-      : sequence === 1 || sequence === 6
-        ? 6
-        : sequence === 2 || sequence === 5
-          ? 7
-          : witnessDue
-            ? 5
-            : (s.frightKind + 1 + Math.floor(s.random() * 4)) % 5
+    const sequence = s.frightCount % 12
+    let kind
+    if (s.narrowLane) kind = 6
+    else if (witnessDue) kind = s.frightCount === 0 && s.random() < 0.5 ? (side === 1 ? 8 : 9) : 5
+    else if (sequence === 3 || sequence === 10) kind = 8
+    else if (sequence === 5 || sequence === 9) kind = 9
+    else if (sequence === 1 || sequence === 6) kind = 6
+    else if (sequence === 2) kind = 7
+    else kind = (s.frightKind + 1 + Math.floor(s.random() * 4)) % 5
     for (const angle of [side * 0.35, -side * 0.35, 0, side * 0.74, -side * 0.74]) {
       const theta = forward + angle,
         fx = Math.sin(theta),
@@ -1656,6 +1727,33 @@ function tickFright(s, dt) {
       )
         continue
       const chorus = []
+      if (kind === 9) {
+        // Reserve a separate clear approach for the flank before spawning.
+        const flank = { x: x - 0.74 * side * fz - 0.47 * fx, z: z + 0.74 * side * fx - 0.47 * fz }
+        const decoy = { x: x - 0.49 * fx, z: z - 0.49 * fz }
+        if (!clear(s, s.p, flank, 0.25) || !clear(s, { x, z }, flank, 0.25) || !clear(s, s.p, decoy, 0.22))
+          continue
+        chorus.push({
+          ...decoy,
+          id: 3,
+          kind: 9,
+          extra: true,
+          side,
+          angle: Math.atan2(fx, fz),
+          stride: 0,
+          moving: 0,
+          pace: 0,
+          scale: 1.07,
+          age: 0,
+          lift: 0,
+          flash: 0,
+          attack: 0,
+          stun: 0,
+          fade: 0,
+          turn: 0,
+          fold: 0,
+        })
+      }
       if (kind === 7) {
         for (const flank of [-1, 1]) {
           const f = { x: x - fz * 0.88 * flank - fx * 0.24, z: z + fx * 0.88 * flank - fz * 0.24 }
@@ -1706,7 +1804,20 @@ function tickFright(s, dt) {
         attack: 0,
         lift: 0,
       }
-      if (kind >= 6) {
+      if (kind >= 8) {
+        Object.assign(s.fright, {
+          id: kind === 8 ? 2 : 0,
+          phase: 'listen',
+          age: -0.19,
+          moving: 0,
+          pace: 0,
+          focus: 0,
+          reveal: 0,
+          unfold: 0,
+          chorus,
+        })
+        s.emit(kind === 8 ? 'mourn' : 'echoStep', s.fright)
+      } else if (kind >= 6) {
         Object.assign(s.fright, {
           id: kind === 6 ? 0 : 2,
           age: -0.28,
@@ -1741,6 +1852,7 @@ function tickFright(s, dt) {
   const m = s.fright
   m.age += dt
   if (m.age < 0) return
+  if (m.kind >= 8) return nightFright(s, m, dt)
   if (m.kind >= 6) return specialFright(s, m)
   if (m.kind === 5) return witness(s, m, dt)
   const t = m.age,
@@ -1909,7 +2021,8 @@ export function tick(s, dt) {
       const closing = (!s.pending && s.mobs.length === 1 && range > 7) || (m.boss && m.hp < m.maxHp / 2)
       const limp = m.heavy ? 0.105 : m.fast ? 0.06 : 0.16 + 0.04 * (m.id % 3)
       const transfer = 1 - limp * Math.sin(m.stride + m.id * 0.8) + 0.065 * Math.cos(2 * m.stride)
-      const step = Math.min(distance, m.speed * dt * (closing ? 1.65 : pursuit) * transfer)
+      const regain = 1 - 0.46 * (m.balance?.knee || 0) + 0.57 * (m.balance?.catchUp || 0)
+      const step = Math.min(distance, m.speed * dt * (closing ? 1.65 : pursuit) * transfer * regain)
       move(s, m, Math.sin(heading) * step, Math.cos(heading) * step, 0.3)
     }
     for (const n of [...s.mobs, s.p])

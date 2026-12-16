@@ -227,7 +227,14 @@ export function skull(id, coarse, patient = false) {
         const x = w * sin(a),
           ax = abs(x)
         const px = mid + (cx - mid) * (1 - smooth(h, -0.04, 0.036)) + (x * radius) / 0.098
-        const socket = bell((ax - 0.042) / 0.025, (h - 0.032) / 0.016)
+        const orbitX = (half * 0.098) / radius,
+          ex = (ax - orbitX) / 0.02,
+          ey = (h - 0.032 + 0.05 * (ax - orbitX)) / 0.0083
+        const socket = bell((ax - orbitX) / 0.025, (h - 0.032) / 0.016)
+        const cornea = Math.sqrt(max(0, 1 - ex * ex - ey * ey))
+        const eyelid = exp(-((Math.hypot(ex, ey) - 1) ** 2) * 11)
+        const lowerLid = bell(ex, (ey + 1.55) * 2)
+        const temple = bell((ax - 0.083) / 0.014, (h - 0.04) / 0.027)
         const brow = bell((ax - 0.039) / 0.036, (h - 0.053 - (ax - 0.04) * 0.25) / 0.013)
         const cheek = bell((ax - 0.065) / 0.022, (h - 0.004) / 0.017)
         const hollow = bell((ax - 0.064) / 0.021, (h + 0.044) / 0.024)
@@ -235,7 +242,8 @@ export function skull(id, coarse, patient = false) {
         const tip = bell(x / 0.016, (h + 0.01) / 0.013)
         const nostril = bell((ax - 0.017) / 0.01, (h + 0.014) / 0.009)
         const muzzle = bell(x / 0.046, (h + 0.065) / 0.044)
-        const cavity = (1 - smooth(ax, 0.022, 0.038)) * bell(0, (h + 0.062 + ax * ax * 3) / 0.013)
+        const mouthY = h + 0.062 + ax * ax * 3 + 0.0018 * sin(84 * x + id)
+        const cavity = bell((ax / 0.034) ** 2, mouthY / (0.015 - 0.005 * smooth(ax, 0.016, 0.036)))
         const lid = bell((ax - 0.043) / 0.022, (h - 0.028) / 0.009)
         const lipFold = bell((ax - 0.016) / 0.021, (h + 0.047) / 0.006)
         const crease = bell((ax - 0.031 + (0.021 + h) * 0.28) / 0.005, (h + 0.034) / 0.027)
@@ -252,7 +260,7 @@ export function skull(id, coarse, patient = false) {
           0.013 * nostril +
           0.014 * muzzle -
           0.028 * cavity
-        const tearDuct = bell((ax - 0.041) / 0.014, (h - 0.032) / 0.0083)
+        const tearDuct = bell((ax - orbitX) / 0.014, (h - 0.032) / 0.0083)
         const chinPad = bell(x / 0.042, (h + 0.099) / 0.019)
         const browFold = bell(x / 0.027, (h - 0.069) / 0.006)
         const depth =
@@ -260,7 +268,11 @@ export function skull(id, coarse, patient = false) {
           d * cos(a) +
           front *
             (relief +
-              0.0072 * tearDuct +
+              0.0038 * cornea +
+              0.0026 * eyelid +
+              0.0021 * lowerLid -
+              0.0037 * temple +
+              0.0061 * tearDuct +
               0.008 * chinPad -
               0.0028 * browFold +
               0.0026 * sin(x * 67 + id) * cheek)
@@ -273,7 +285,8 @@ export function skull(id, coarse, patient = false) {
         const u = back ? (hairy ? mid + 202 + 25 * sin(a) : mid + sin(a) * 135) : px
         const v = back ? (hairy ? top + 42 + abs(h) * 380 : top + 14 + (1 - h / 0.16) * 47) : line
         const tint = (0.44 + 0.56 * smooth(cos(a), -0.32, 0.62)) * (0.68 + 0.32 * smooth(h, -0.134, -0.08))
-        const weight = (1 - smooth(h, -0.072, -0.055)) * smooth(cos(a), 0.14, 0.96)
+        const weight =
+          (1 - smooth(h, -0.072, -0.055)) * smooth(cos(a), 0.14, 0.96) * (1 - 0.42 * smooth(ax, 0.022, 0.058))
         const shade = tint * (1 - 0.993 * Math.min(1, cavity * 1.38))
         const asym = (id - 1.5) * 0.0023 * bell((x + 0.036) / 0.026, (h + 0.058) / 0.025)
         return [
@@ -313,16 +326,17 @@ export function skull(id, coarse, patient = false) {
     // The lower row shares the jaw weights, without stretching the enamel.
     if (!coarse)
       for (let tooth = -3; tooth <= 3; tooth++) {
-        const x = tooth * 0.0078,
+        const x = tooth * 0.0078 + 0.0007 * sin(tooth * 4.1 + id + a),
           offset = sin(tooth * 41 + id * 5 + a)
         if (offset < -0.88 && tooth !== 0) continue
         for (let k = 0; k < 4; k++) {
-          const width = k === 0 || k === 3 ? 0.0019 : 0.00363
+          const width =
+            (k === 0 || k === 3 ? 0.0021 : 0.00363) * (1.04 - (0.19 * abs(tooth)) / 3 + 0.081 * offset)
           g.ring(
             6,
             (_, theta) => [
               x + width * sin(theta),
-              -0.061 + a * 0.006 + (k - 1.5) * 0.0032 + offset * 0.0013,
+              -0.061 + a * 0.006 + (k - 1.5) * (0.0036 + 0.00068 * offset) + offset * 0.0015,
               0.104 + 0.003 * cos(theta) - 11 * x * x,
               (mid + offset * 11) / 1254,
               1 - (top + (hairy ? 145 : 91)) / 1254,
@@ -409,6 +423,33 @@ export function skull(id, coarse, patient = false) {
           )
         }
       }
+    // Broken flyaways follow the existing hair morph. Give the crown
+    // its own fine overlapping locks so it holds up when seen from above.
+    if (!coarse) {
+      for (let j = 0; j < (long ? 61 : 32); j++) {
+        const angle = j * 2.39996
+        const length = 0.58 + 0.38 * (0.5 + 0.5 * sin(j * 8.4)) + 0.62 * (1 - smooth(cos(angle), -0.42, 0.71))
+        for (let i = 0; i < 8; i++) {
+          const t = i / 7,
+            e = length * t
+          const a = angle + 0.39 * (1 - t) + 0.07 * sin(t * 6.2 + j * 1.3)
+          const radius = sin(e) * (0.104 + 0.003 * sin(12 * j + e * 2))
+          const width = (0.0024 + 0.0021 * (0.5 + 0.5 * sin(j * 14))) * (1 - 0.91 * t)
+          g.ring(
+            3,
+            (_, q) => [
+              (radius + width * sin(q)) * sin(a) + 0.003 * cos(q),
+              0.067 + 0.106 * cos(e) - 0.024 * t * t + 0.003 * sin(j * 4 + t * 4) + width * cos(q),
+              1.15 * (radius + width * sin(q)) * cos(a) - 0.009,
+              (mid + 93 * sin(a) + 14 * cos(q)) / 1254,
+              1 - (top + 22 + 29 * t) / 1254,
+              [0.14, 0.13, 0.12],
+            ],
+            i > 0,
+          )
+        }
+      }
+    }
     const count = long ? (coarse ? 14 : 46) : coarse ? 10 : 26
     for (let i = 0; i < count; i++) {
       const a = (long ? 0.81 : 1.07) + ((long ? 4.66 : 4.14) * i) / count
@@ -445,13 +486,15 @@ export function skull(id, coarse, patient = false) {
       a = abs(x),
       face = smooth(v.getZ(i), 0.046, 0.08)
     const upper = bell((a - 0.022) / 0.034, (y + 0.045) / 0.014)
+    const flare = bell((a - 0.016) / 0.008, (y + 0.012) / 0.007)
+    const tendon = bell((a - 0.039 + (y + 0.048) * 0.27) / 0.004, (y + 0.042) / 0.023)
     const scowl = bell((a - 0.026) / 0.024, (y - 0.054) / 0.017)
     const cheek = bell((a - 0.056) / 0.022, (y + 0.011) / 0.028)
     expression.setXYZ(
       i,
-      -x * scowl * 0.19 * face,
+      (Math.sign(x) * 0.003 * flare - x * scowl * 0.19) * face,
       (0.009 * upper * (0.76 + 0.24 * sin(52 * x + id)) - 0.008 * scowl + 0.006 * cheek) * face,
-      (0.004 * cheek + 0.003 * upper + 0.002 * scowl) * face,
+      (0.003 * flare - 0.0036 * tendon + 0.004 * cheek + 0.003 * upper + 0.002 * scowl) * face,
     )
   }
   // A partial droop on one side and independent deformation of the
@@ -463,7 +506,7 @@ export function skull(id, coarse, patient = false) {
       y = v.getY(i),
       z = v.getZ(i)
     const front = smooth(z, 0.048, 0.081)
-    const lid = front * bell((abs(x) - 0.041) / 0.022, (y - 0.033) / 0.016)
+    const lid = front * bell((abs(x) - (half * 0.098) / radius) / 0.022, (y - 0.033) / 0.016)
     blink.setXYZ(i, 0, -0.011 * lid * (x > 0 ? 1 : 0.84), 0.0035 * lid)
     const lip = front * bell((x - 0.024) / 0.022, (y + 0.052) / 0.019)
     const tendon = front * bell((x - 0.043) / 0.012, (y + 0.043) / 0.043)
@@ -651,6 +694,23 @@ function clothes(blouse) {
     }
   }
   finish('chest')
+  // Pin the collar to the shoulders. Let the lower fabric swing and the
+  // front compress into folds separately from breathing and head motion.
+  const torso = pieces.chest
+  const verts = torso.attributes.position
+  const hem = new T.BufferAttribute(new Float32Array(verts.count * 3), 3)
+  const pleat = new T.BufferAttribute(new Float32Array(verts.count * 3), 3)
+  for (let i = 0; i < verts.count; i++) {
+    const x = verts.getX(i),
+      y = verts.getY(i),
+      z = verts.getZ(i)
+    const free = 1 - smooth(y, -0.12, 0.36)
+    const crease = bell((y - 0.19) / 0.175, x / 0.26) * sin(y * 66 + x * 12 + sin(12 * x))
+    hem.setXYZ(i, free * (0.034 + 0.006 * sin(23 * x)), 0.031 * x * free, -x * 0.31 * free)
+    pleat.setXYZ(i, 0.029 * crease * x, -0.037 * free * max(0, z / 0.15), 0.147 * crease * z + 0.024 * free)
+  }
+  torso.morphTargetsRelative = true
+  torso.morphAttributes.position = [hem, pleat]
   part(
     cloth,
     [
@@ -824,15 +884,17 @@ function clothes(blouse) {
 }
 
 // Fresnel edge picks up the overhead blue light in both eyes.
-function edgeLight(material, salvage, id, canvas) {
+function edgeLight(material, salvage, id, canvas, coat, shift) {
   material.customProgramCacheKey = () => 'infected-clothing'
   material.onBeforeCompile = (shader) => {
     addRim(shader)
+    shader.uniforms.uniformCloth = { value: coat }
+    shader.uniforms.uniformMix = { value: shift }
     shader.uniforms.canvasFibres = { value: canvas }
     shader.uniforms.salvage = { value: salvage }
     shader.uniforms.wornCoat = { value: id === 0 ? 0.61 : id === 2 ? 0.16 : id === 1 ? 0.053 : 0.24 }
     shader.fragmentShader =
-      'uniform sampler2D salvage,canvasFibres;uniform float wornCoat;\n' +
+      'uniform sampler2D salvage,canvasFibres,uniformCloth;uniform float wornCoat,uniformMix;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -852,13 +914,19 @@ function edgeLight(material, salvage, id, canvas) {
       diffuseColor.rgb*=mix(vec3(.89),vec3(.47)+fray*1.8,fabricMask);
       diffuseColor.rgb+=cotton*fray*.127*vColor.rgb;
       diffuseColor.rgb*=mix(vec3(1.),vec3(.79,.57,.53),damp);
+      vec3 uniformTex=texture2D(uniformCloth,local).rgb;
+      float tape=smoothstep(.055,.25,uniformTex.r-uniformTex.b)*smoothstep(.1,.34,uniformTex.r);
+      vec3 stained=uniformTex*(.81+.47*fray+.18*(1.-damp))*vColor.rgb*diffuse;
+      diffuseColor.rgb=mix(diffuseColor.rgb,stained,fabricMask*uniformMix);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.94,1.08,1.12),skinMask*.69);
+      totalEmissiveRadiance+=uniformMix*tape*uniformTex*.037*fabricMask;
     `,
         )
         .replace(
           '#include <specularmap_fragment>',
           `
       #include <specularmap_fragment>
-      specularStrength*=.34+1.64*damp+.89*skinMask;
+      specularStrength*=.26+1.18*damp+.89*skinMask+uniformMix*tape*fabricMask*1.86;
 
     `,
         )
@@ -936,12 +1004,17 @@ function eyeLight(material, id, patient) {
         diffuseColor.rgb*=mix(vec3(1.),vec3(.96,.59,.52),sclera*vein*.34);
 
         float iris=1.-smoothstep(10.,13.,radius);
-        float pupil=1.-smoothstep(2.,5.,radius);
+        float pupil=1.-smoothstep(3.,5.6,radius);
+        float spoke=.5+.5*sin(atan(lid.y,lid.x)*32.+radius*.69+sin(lid.y));
+        float limbic=exp(-abs(radius-11.3)*.86);
+        float openEye=sclera*(1.-gaze.z);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.124,.107)*(.65+spoke*.59),iris*openEye*.59);
+        diffuseColor.rgb*=1.-limbic*openEye*.62;
         float slit=1.-smoothstep(10.-gaze.z*10.,15.-gaze.z*10.,edge);
         vec2 glint=lid-vec2(-3.5,-4.)-normalize(vViewPosition).xy*6.;
         float wet=exp(-.154*dot(glint,glint))+.2*exp(-.6*abs(orbit.y-10.));
         diffuseColor.rgb*=1.-sclera*(.82*pupil+.76*gaze.z*(1.-pupil));
-        totalEmissiveRadiance+=irisTint*glare*slit*(vec3(.053,.086,.082)*iris*(1.-pupil)+vec3(.84,.95,1.)*wet+vec3(.022,.014,.01));
+        totalEmissiveRadiance+=irisTint*glare*slit*(vec3(.056,.079,.076)*iris*(1.-pupil)*(.71+.54*spoke)+vec3(.84,.95,1.)*wet+vec3(.022,.014,.01));
         totalEmissiveRadiance+=vec3(.062,.041,.034)*waterline*(1.-gaze.z);
       `,
         )
@@ -995,7 +1068,7 @@ function glaze(map) {
   return mat
 }
 
-export function infected(scene, faces, tatters, salvage, masks, canvas, patients) {
+export function infected(scene, faces, tatters, salvage, masks, canvas, patients, nightshift) {
   for (const map of [faces, tatters, patients]) {
     map.colorSpace = T.SRGBColorSpace
     map.anisotropy = 4
@@ -1114,7 +1187,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
       shininess: 43,
     })
     const eyes = eyeLight(skin, id, slot >= 4)
-    edgeLight(fabric, salvage, id, canvas)
+    edgeLight(fabric, salvage, id, canvas, nightshift[id % 2], slot >= 4 ? 0.94 : 0.071)
     const head = mesh(body, heads[slot][0], skin, 0, 0.699, 0.119)
     const mask = mesh(head, porcelain, glazes[0])
     mask.visible = false
@@ -1223,7 +1296,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
         m.x,
         nightmare
           ? m.lift +
-              (m.kind === 7 ? 0 : Math.min(0.31, Math.max(-0.48, eye.y - 1.49)) * 0.92) -
+              (m.kind === 7 || m.extra ? 0 : Math.min(0.31, Math.max(-0.48, eye.y - 1.49)) * 0.92) -
               vanish ** 2 * 1.87
           : 0,
         m.z,
@@ -1243,7 +1316,10 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
       const limp = (m.fast ? 0.18 : m.heavy ? 0.31 : 0.52 + 0.12 * (m.id % 3)) * walk
       const load = limp * max(0, favor * wave)
       const seed = m.id * 17.82
-      const stumble = walk * max(0, sin(time * 1.87 + seed)) ** 18
+      const stumble = (m.balance?.knee || 0) * walk
+      const spill = (m.balance?.chest || 0) * walk
+      const neckDrop = (m.balance?.neck || 0) * walk
+      const brace = (m.balance?.brace || 0) * walk
       const shudder = sin(17 * time + seed) * stumble
       const breath = sin(time * ((m.fast ? 5.8 : 3.3) + 0.26 * cos(seed)) + m.id * 3)
       const twitch = Math.pow(max(0, cos(time * 3.8 + m.id * 7)), 18)
@@ -1273,18 +1349,19 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
         0.032 * load -
         0.025 * run -
         0.062 * strike -
-        0.022 * stumble -
+        0.136 * stumble -
         0.014 * slump
-      const shift = -0.041 * wave - 0.018 * load * favor + 0.077 * bank
+      const shift = -0.041 * wave - 0.018 * load * favor + 0.077 * bank + 0.048 * stumble * favor
       hips.position.set(
         shift + sideFall * fall * 0.31,
         height - (height - 0.152) * fall - 0.071 * buckle + 0.024 * settle - max(0, (m.down || 0) - 1) * 0.56,
-        -0.073 * wind + 0.086 * strike,
+        -0.073 * wind + 0.086 * strike + 0.038 * stumble,
       )
       hips.rotation.set(-fall * 1.51 + 0.28 * fold, 0, sideFall * fall)
       const lean =
         0.138 +
         (balance?.tilt || 0) +
+        0.52 * spill +
         0.045 * id +
         0.095 * run +
         0.042 * breath +
@@ -1297,12 +1374,33 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
       const sag = (0.035 + 0.024 * (m.id % 4)) * favor * (1 - run * 0.45)
       const lag = sin(m.stride - 0.56) * walk
       const twist =
-        -pivot + 0.236 * jolt * favor - 0.18 * sway + 0.128 * turn + favor * 0.36 * (strike - wind)
+        -pivot +
+        0.24 * spill * favor +
+        0.236 * jolt * favor -
+        0.18 * sway +
+        0.128 * turn +
+        favor * 0.36 * (strike - wind)
       body.rotation.set(
         lean * (1 - fall) - fold * 0.28,
         twist,
-        (sag - bank + 0.071 * lag + 0.108 * load * favor + 0.025 * breath + 0.115 * shudder - 0.12 * turn) *
+        (sag -
+          bank -
+          0.24 * spill * favor +
+          0.071 * lag +
+          0.108 * load * favor +
+          0.025 * breath +
+          0.115 * shudder -
+          0.12 * turn) *
           (1 - fall),
+      )
+      rig.chest.morphTargetInfluences[0] = T.MathUtils.clamp(
+        0.53 * lag - 0.87 * turn + 0.68 * spill * favor + 0.74 * strike * favor,
+        -1,
+        1,
+      )
+      rig.chest.morphTargetInfluences[1] = min(
+        1,
+        0.29 * load + 0.24 * run + 0.62 * stumble + 0.44 * strike + 0.19 * abs(sway),
       )
       rig.chest.scale.set(1 + 0.012 * breath, 1 + 0.008 * breath, 1 + 0.022 * breath)
       const look = Math.atan2(1.55 * m.scale - eye.y, max(0.68, range))
@@ -1311,6 +1409,8 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
       const neckLag = sin(m.stride - 0.68) * walk
       head.rotation.set(
         -lean * 0.9 +
+          0.44 * neckDrop -
+          0.09 * spill +
           0.91 * (balance?.head || 0) +
           0.041 * breath -
           0.112 * twitch +
@@ -1337,13 +1437,13 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
           fold * 0.43 * favor,
       )
       head.position.set(
-        -0.009 * turn + 0.012 * lag,
+        -0.009 * turn + 0.012 * lag - 0.023 * neckDrop * favor,
         0.683 + 0.004 * breath - 0.021 * stumble,
         0.119 + 0.018 * wind + 0.032 * strike,
       )
       head.morphTargetInfluences[0] = min(
         1,
-        0.099 + 0.093 * breath + 0.18 * twitch + 0.67 * wind + 0.9 * strike + 0.5 * fall,
+        0.099 + 0.34 * neckDrop + 0.093 * breath + 0.18 * twitch + 0.67 * wind + 0.9 * strike + 0.5 * fall,
       )
       head.morphTargetInfluences[2] = 0.38 * neckLag + 0.37 * turn - 0.46 * strike + 0.25 * shudder
       const snap = sin(4.7 * time + seed)
@@ -1358,7 +1458,39 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
       head.morphTargetInfluences[4] = (0.13 + 0.54 * twitch + 0.28 * wind + 0.11 * breath) * (1 - fall)
       const witness = nightmare && m.kind === 5
       const waiting = witness && m.phase !== 'rush'
-      if (inverted) {
+      if (nightmare && m.kind >= 8) {
+        head.scale.y = 1
+        const twin = m.kind === 9
+        if (m.extra) {
+          // The lure looks back, then drops at the knees.
+          hips.position.y -= 0.54 * m.fold
+          body.rotation.set(0.16 + 0.93 * m.fold, -0.85 * m.side * m.turn, 0.32 * m.fold * m.side)
+          head.rotation.set(
+            0.43 - 0.58 * m.turn + 0.37 * m.fold,
+            -1.24 * m.side * m.turn,
+            -m.side * (0.21 + 0.34 * m.turn),
+          )
+          head.morphTargetInfluences[0] = 0.02 + 0.74 * m.turn
+        } else {
+          const held = 1 - m.unfold,
+            swipe = sin(m.age * 12) * 0.043
+          const dip = twin ? 0.43 : 0.21
+          hips.position.y -= dip * held
+          body.rotation.set(
+            (twin ? 0.83 : 0.31) * held + 0.31 * strike + 0.034 * breath,
+            0.24 * m.side * (1 - held) * sway,
+            -m.side * (0.15 * held + 0.12 * strike),
+          )
+          head.rotation.set(
+            (twin ? -0.72 : 0.21) * held - 0.29 * strike - 0.09 * m.unfold,
+            swipe,
+            m.side * (0.38 * m.reveal - 0.59 * m.unfold),
+          )
+          head.morphTargetInfluences[0] = 0.048 + 0.91 * m.unfold + 0.036 * sin(m.age * 32)
+          head.morphTargetInfluences[3] = held * (1 - m.reveal)
+          eyes.gaze.set(-3.2 * m.side * held, 0, held * (1 - m.reveal))
+        }
+      } else if (inverted) {
         // The hips lead the fall, then the spine uncoils toward the viewer.
         hips.position.set(0, 0.876, 0)
         body.rotation.set(0.14 + 0.19 * m.pull, 0.11 * m.side * sin(m.age * 9), 0.046 * breath)
@@ -1540,7 +1672,8 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
             0.064 * sweep - 0.041 * sway * a + 0.044 * a * pivot,
           )
           arm.rotation.set(
-            -raise +
+            -raise -
+              brace * (lead ? 0.84 : 1.65) +
               (balance?.arm || 0) * (lead ? 1 : 1.43) +
               slack +
               drive +
@@ -1554,7 +1687,8 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
               0.32 * jolt * a,
             -a * (0.13 + 0.09 * sway + 0.16 * strike + 0.115 * shudder),
             a *
-              (0.145 +
+              (brace * (lead ? 0.61 : 0.22) +
+                0.145 +
                 0.09 * breath +
                 0.36 * wind +
                 (lead ? 0.76 : 0.37) * fall +
@@ -1564,6 +1698,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
           )
           elbow.rotation.set(
             -0.43 -
+              0.31 * brace -
               0.41 * (balance?.arm || 0) -
               0.31 * run +
               0.19 * drive +
@@ -1584,7 +1719,35 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
             )
             elbow.rotation.set(-0.172 - 0.056 * breath - 0.4 * m.reveal, a * 0.18, 0.055 * lag)
           }
-          if (inverted) {
+          if (nightmare && m.kind >= 8) {
+            if (m.extra) {
+              arm.rotation.set(-0.17 - 1.2 * m.fold + 0.15 * a, 0, a * (0.08 + 0.72 * m.fold))
+              elbow.rotation.set(-0.26 - 0.35 * m.turn, 0, -0.12 * a)
+            } else {
+              // Solve each palm relative to the face, stagger the release
+              // and then reach toward the two sides of the viewer.
+              const open = smooth(m.unfold + (lead ? 0.092 : -0.056), 0, 0.93)
+              if (m.kind === 8) {
+                const spread = 0.047 + 0.37 * open + 0.035 * m.reveal
+                reachSurface(
+                  arm,
+                  elbow,
+                  0.316,
+                  0.36,
+                  a * spread,
+                  0.612 - 0.24 * open + 0.011 * sin(18 * m.age + a),
+                  0.462 + 0.228 * open,
+                  a,
+                  true,
+                  body,
+                )
+              } else {
+                arm.rotation.set(-0.73 - 0.86 * open - 0.41 * a * m.side, 0.37 * a, a * (0.47 + 0.39 * open))
+                elbow.rotation.set(-0.48 - 0.15 * open, 0, -0.23 * a)
+              }
+              snatch(arm, elbow, a, m, body, hips, eye, open * (0.17 + (lead ? 0.83 : 0.57) * strike), lead)
+            }
+          } else if (inverted) {
             const catchUp = smooth(m.age, a === m.side ? 0.45 : 0.58, 0.91)
             arm.rotation.set(
               -2.94 + catchUp * (a === m.side ? 1.31 : 0.69) + 0.115 * sin(m.age * 11 + a),
