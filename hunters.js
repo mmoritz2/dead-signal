@@ -1,8 +1,20 @@
 // A lane records a real wall face (and inward sign) or ceiling underside,
 // along with a walkable strip below it. Each room has two approaches.
 const lanes = {
+  Darkroom: [
+    [-12.82, 3.18, 26.62, 30.98, 1],
+    [-9.04, 4.76, 22.99, 30.55],
+  ],
+  Cloakroom: [
+    [-13.19, 3.3, 26.49, 31.28, -1],
+    [-18.96, 4.76, 22.6, 31.32],
+  ],
+  'Platform Zero': [
+    [-26.04, 3.15, 22.38, 31.37, 1],
+    [-23.67, 4.76, 22.39, 31.46],
+  ],
   'Medical Records': [
-    [-7, 3.11, 22.34, 31.5, 1],
+    [-7, 3.11, 22.34, 25.76, 1],
     [0.99, 4.83, 22.4, 31.6],
   ],
   'Theatre 9': [

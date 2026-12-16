@@ -148,9 +148,9 @@ export function clinicWing(scene, maps, clinic, outfit, { halo, sign, dark, rela
       glow(i, X, 3.96, Z, 3.88, tint[i], 0.44)
     }
   }
-  for (const [x, z, w, d] of [...partitions, [-7.17, 27, 0.34, 12], [20.17, 27, 0.34, 12]]) {
+  for (const [x, z, w, d] of [...partitions, [20.17, 27, 0.34, 12]]) {
     box(plaster, W, x, 2.5, z, w, 5, d, 0, 2.81)
-    box(x === -7.17 ? plaster : tiled, W, x, 1.31, z, w + 0.046, 2.62, d, 0, 1.82)
+    box(tiled, W, x, 1.31, z, w + 0.046, 2.62, d, 0, 1.82)
     for (const y of [0.13, 2.66, 4.54]) box(steel, W, x, y, z, w + 0.118, 0.128, d + 0.04, 0, 0.62)
   }
   for (const [x, z, left, right] of [
@@ -403,7 +403,7 @@ export function clinicWing(scene, maps, clinic, outfit, { halo, sign, dark, rela
   ]
   return (s) => {
     const t = s.time
-    const visible = s.p.z > 10 && s.p.x > -10
+    const visible = s.p.z > 10 && s.p.x > -17
     root.visible = visible
     const near = s.p.z > 18.5 && s.p.x > -7
     if (!near) {

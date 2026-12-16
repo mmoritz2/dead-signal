@@ -1,3 +1,4 @@
+import { platformZero } from './platform.js'
 import { clinicWing } from './clinic.js'
 import { serviceWing } from './service.js'
 import { ruins } from './ruins.js'
@@ -62,7 +63,7 @@ function wetStone(paving, water, clock) {
   return light
 }
 export function station(
-  scene,
+  world,
   maps,
   outfit,
   velvet,
@@ -75,6 +76,8 @@ export function station(
   exchange,
   clinic,
 ) {
+  const scene = group(world),
+    lower = group(world)
   const [tile, iron, paving, stone] = maps.map((t) => lit(t))
   const b = new Batch(),
     box = b.box.bind(b),
@@ -107,7 +110,7 @@ export function station(
   function point(x, y, z, col, power, range) {
     const l = new T.PointLight(col, power, range, 1.65)
     l.position.set(x, y, z)
-    scene.add(l)
+    world.add(l)
     return l
   }
   function sign(text, x, y, z, w, h, angle = 0, color = '#ffda96', bg = '#101a1b') {
@@ -147,13 +150,13 @@ export function station(
     box(display, white, x + 0.06 * Math.sin(angle), y, z + 0.06 * Math.cos(angle), w, h, 0.015, angle)
     return display
   }
-  scene.background = new T.Color(0x05090c)
-  scene.fog = new T.FogExp2(0x05090c, 0.064)
+  world.background = new T.Color(0x05090c)
+  world.fog = new T.FogExp2(0x05090c, 0.064)
   const hemi = new T.HemisphereLight(0xc2e9ff, 0x80604d, 0.48)
-  scene.add(hemi)
+  world.add(hemi)
   const moon = new T.DirectionalLight(0xb8f5ff, 0.66)
   moon.position.set(-3, 7, -4)
-  scene.add(moon)
+  world.add(moon)
   const relay = point(0, 3, -13, 0x78ffe6, 14, 10)
   const keyLight = point(1, 4, -4, 0xb2dbed, 55, 12)
   const beacon = point(-4.1, 2, 0, 0xff5724, 35, 8)
@@ -494,7 +497,7 @@ export function station(
     for (let j = 0; j < 250; j++) ctx.fillRect(Math.random() * w, Math.random() * h, Math.random() * 65, 0.9)
   })
   const windowHit = trainGlass(scene, rain[0])
-  const hospital = westWing(scene, maps, velvet, west, faces, { sign, halo, dark })
+  const hospital = westWing(world, maps, velvet, west, faces, { sign, halo, dark })
   sign('←   WEST WING', -3.75, 3.39, 0.43, 2.25, 0.46, 0, '#ffc482')
   const infirmary = clinicWing(scene, maps, clinic, outfit, { halo, sign, dark, relay })
   const extension = south(scene, maps, outfit, velvet, annex, { halo, sign, dark })
@@ -508,7 +511,9 @@ export function station(
     keyLight,
   })
   b.build(scene)
-  const showRuins = ruins(scene, maps, decay, velvet, dark, exchange)
+  const showRuins = ruins(world, maps, decay, velvet, dark, exchange, scene)
+  const platform = platformZero(lower, maps, outfit, { halo, sign, dark, relay })
+  b.build(lower)
   const mist = []
   for (let j = 0; j < 14; j++) {
     const cloud = halo(Math.random() * 12 - 6, 0.32, Math.random() * 27 - 17, 4, 0x789bb2, 0.033)
@@ -532,6 +537,10 @@ export function station(
   )
   scene.add(dust)
   return (s, camera, hand) => {
+    // The solid dispatch wall and staggered portals occlude the main
+    // station. Keep the lights and west wing on the shared root.
+    scene.visible = !(s.p.x < -20.82 && s.p.z > 21.28)
+    lower.visible = s.p.x < 2 && s.p.z > 10
     clock.value = s.time
     let n = 0
     for (let x = -2; x <= 2; x++)
@@ -557,8 +566,8 @@ export function station(
     board.map = visit && visit.phase !== 'scatter' ? warning : normal
     board.color.setScalar(board.map === normal ? 0.56 : 2.15)
     hands.rotation.z = visit ? Math.PI * 2 * T.MathUtils.smoothstep(visit.age, 0, 1.28) : 0
-    scene.fog.density = 0.066 + 0.046 * d
-    scene.fog.color.setRGB(0.0013 - 0.001 * d, 0.0045 - 0.0035 * d, 0.007 - 0.005 * d)
+    world.fog.density = 0.066 + 0.046 * d
+    world.fog.color.setRGB(0.0013 - 0.001 * d, 0.0045 - 0.0035 * d, 0.007 - 0.005 * d)
     lamps.value = night ? 0.011 : 0.29 - 0.27 * d
     neonGlass.color.setHex(night ? 0x714939 : 0xffffff).multiplyScalar(0.41 - 0.36 * d)
     glow.color.setHex(night ? 0x52201b : 0xffffff).multiplyScalar(0.54 - 0.52 * d)
@@ -573,5 +582,6 @@ export function station(
     beacon.intensity *= 1 - 0.81 * d
     service(s, camera)
     infirmary(s)
+    platform(s)
   }
 }

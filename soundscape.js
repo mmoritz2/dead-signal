@@ -192,6 +192,28 @@ export function createMix(ctx, out) {
       case 'chime':
         clip('bell', 0.31, null, 0.55)
         return clip('murmur', 0.19, p, 1.25)
+      case 'shutter':
+        clip('snap', 0.44, p, 1.9)
+        clip('lock', 0.24, p, 1.38, 0.055)
+        clip('shriek', 0.38, p, 1.14, 0.15)
+        return clip('veil', 0.27, p, 1.62, 0.48)
+      case 'locker':
+        for (const [x, t] of [
+          [-1.93, 0],
+          [1.93, 0.09],
+          [0, 0.19],
+        ])
+          clip('crash', 0.31, { x: p.x + x, z: p.z }, 1.33 - t * 2, t)
+        clip('snarl', 0.48, p, 0.82, 0.24)
+        return clip('hinge', 0.23, p, 1.64, 0.73)
+      case 'lastTrain':
+        clip('rail', 0.41, p, 0.76)
+        clip('bell', 0.24, p, 1.74, 0.043)
+        return clip('thud', 0.33, p, 0.78, 0.16)
+      case 'stowaway':
+        clip('rush', 0.38, p, 1.59)
+        clip('shriek', 0.41, p, 0.89, 0.105)
+        return clip('lock', 0.29, p, 0.74, 0.62)
       case 'scatter':
         clip('crash', 0.41, p, 1.39)
         clip('snarl', 0.5, p, 0.77, 0.087)

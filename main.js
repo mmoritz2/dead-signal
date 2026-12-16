@@ -115,6 +115,8 @@ async function init() {
     clinic,
     patients,
     nightshift,
+    platform,
+    crew,
   ] = await Promise.all([
     atlas('derelict'),
     atlas('alloy'),
@@ -133,6 +135,8 @@ async function init() {
     atlas('clinic'),
     new T.TextureLoader().loadAsync('./assets/patients.webp'),
     atlas('nightshift'),
+    atlas('platform'),
+    new T.TextureLoader().loadAsync('./assets/crew.webp'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -158,6 +162,7 @@ async function init() {
     t.anisotropy = 8
   }
   outfit.nightshift = nightshift
+  outfit.platform = platform
   outfit.patrol = patrol
   outfit.palms = [new T.Vector3(100, 100, 100), new T.Vector3(100, 100, 100)]
   outfit.environment = { value: null }
@@ -181,7 +186,7 @@ async function init() {
   probe.update(renderer, scene)
   outfit.environment.value = roomProbe.texture
 
-  crowd = infected(scene, faces, tatters, salvage, masks, patrol[3], patients, nightshift)
+  crowd = infected(scene, faces, tatters, salvage, masks, patrol[3], patients, nightshift, crew)
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
@@ -571,6 +576,10 @@ function emit(type, p) {
       'drawer',
       'dive',
       'landing',
+      'shutter',
+      'locker',
+      'lastTrain',
+      'stowaway',
       'scatter',
       'revive',
       'surface',
@@ -1026,6 +1035,7 @@ window.render_game_to_text = () =>
           bells: s.bells,
           circuits: s.circuits,
           files: s.files,
+          passes: s.passes,
           visitor: s.visitor,
           train: s.train,
           dread: s.dread,

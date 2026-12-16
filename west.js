@@ -99,7 +99,7 @@ export function westWing(scene, maps, velvet, atlas, faces, { sign, halo, dark }
             [20.25, 1.5],
           ])
         box(wall, W, -7.41, 2.5, Z, 0.14, 5, D, 0, 2.4)
-      box(wall, W, -12, 2.5, i === 0 ? -10.12 : 21.12, 10, 5, 0.24, 0, 2.68)
+      if (i === 0) box(wall, W, -12, 2.5, -10.12, 10, 5, 0.24, 0, 2.68)
     } else box(wall, W, -7.69, 2.5, 5, 0.12, 5, 10, 0, 2.7)
     for (const x of [-15.25, -8.75]) {
       for (const Z of [z - depth / 2, z + depth / 2]) {
@@ -425,7 +425,8 @@ export function westWing(scene, maps, velvet, atlas, faces, { sign, halo, dark }
     rooms.forEach((room, i) => {
       // No sightline from the platform to the chapel through the closed carriage.
       const visible =
-        x < -6.63 || (i !== 1 && frustum.intersectsBox(openings[i]) && (i === 2 ? z > 9.3 : z < 10))
+        !(x < -20.82 && z > 21.28 && (i !== 2 || z < 27.7)) &&
+        (x < -6.63 || (i !== 1 && frustum.intersectsBox(openings[i]) && (i === 2 ? z > 9.3 : z < 10)))
       room.visible = visible && frustum.intersectsBox(bounds[i])
     })
     if (!rooms.some((room) => room.visible)) return

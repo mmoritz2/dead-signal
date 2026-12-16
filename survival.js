@@ -1,3 +1,4 @@
+import { subNames, subIndex, subWalls, subProps, subIncidents, passes, subArrivals } from './platform-plan.js'
 import {
   clinicNames,
   clinicIndex,
@@ -97,7 +98,9 @@ export const walls = [
   ...entryWalls,
   ...clinicWalls,
   ...equipment,
-  [-18, 27, 22, 12, 5],
+  ...subWalls,
+  ...subProps,
+  [-23, 21.12, 12, 0.24, 5],
   ...boilers.map(([x, z]) => [x, z, 2.1, 2.1, 4.8]),
   [-3, 15.75, 3.6, 1, 1.1],
   [15, 15.7, 1.7, 3, 2.6],
@@ -245,7 +248,7 @@ export const guns = {
 export const prizes = Object.keys(guns).filter((id) => id !== 'arc' && id !== 'siphon')
 export const room = (p) =>
   p.z > 21
-    ? clinicNames[clinicIndex(p)]
+    ? (subNames[subIndex(p)] ?? clinicNames[clinicIndex(p)])
     : p.x < -17
       ? wingNames[wingIndex(p)]
       : p.x < -7.2
@@ -457,6 +460,7 @@ export function create(emit = () => {}, random = Math.random) {
     circuits: [],
     shockTimes: Array(ambiences.length).fill(0),
     files: [],
+    passes: [],
     visitorIn: 1.9,
     visits: 0,
     lastRoom: 'Platform 04',
@@ -493,6 +497,7 @@ function spawn(s, ambush) {
   if (s.p.x < -7.2)
     options.push([-15, -8.7], [-8.55, -1.45], [-15.2, 1.34], [-8.25, 8.9], [-15.46, 19.77], [-9, 11.25])
   if (s.p.x < -15.4) options.push(...arrivals)
+  if (subIndex(s.p) >= 0) options.push(...subArrivals)
   if (s.p.z > 21)
     options.push([-6.21, 31.8], [0.96, 32.07], [3.33, 22.34], [9.8, 31.6], [12.17, 31.82], [19.18, 22.65])
   if (s.p.z > 10) options.push([-6, 20], [0.3, 11.1], [9.6, 20], [12.3, 11.3], [19, 20])
@@ -573,6 +578,10 @@ function spawn(s, ambush) {
   } else if (!hunter.hunt) s.emit('groan', { x, z })
 }
 export function objective(s) {
+  if (subIndex(s.p) >= 0)
+    return s.passes.length === 3
+      ? 'All tickets found • Return via cloakroom'
+      : 'Blue tickets  ' + s.passes.length + '/3 • ' + subNames.find((_, i) => !s.passes.includes(i))
   if (s.p.z > 21)
     return s.files.length === 3 ? 'All records recovered' : 'Collect amber files  ' + s.files.length + '/3'
   if (s.p.x < -17) {
@@ -1372,11 +1381,14 @@ const ambiences = [
   { x: -16, z: 18, hit: 0.53, sound: 'drawer' },
   ...thresholds,
   ...incidents,
+  ...subIncidents,
 ]
 function tickRooms(s, dt) {
   const index =
     s.p.z > 21
-      ? 6 + clinicIndex(s.p)
+      ? subIndex(s.p) >= 0
+        ? 9 + subIndex(s.p)
+        : 6 + clinicIndex(s.p)
       : s.p.x < -17
         ? 3 + wingIndex(s.p)
         : s.p.x >= -7.2
@@ -1402,7 +1414,19 @@ function tickRooms(s, dt) {
       message(s, 'Three bells  •  +300 scrap and shield', 3)
     } else message(s, 'Lost bell  ' + s.bells.length + '/3   •   +250', 2.1)
   }
-  if (index >= 6 && !s.files.includes(index - 6)) {
+  if (index >= 9 && !s.passes.includes(index - 9)) {
+    const ticket = passes[index - 9]
+    if (dist(s.p, ticket) < 1.06 && clear(s, s.p, ticket, 0.025)) {
+      s.passes.push(index - 9)
+      s.scrap += 150
+      s.emit('coin', ticket)
+      if (s.passes.length === 3) {
+        s.effects.shield = Math.max(20, s.effects.shield)
+        message(s, 'Last train • +150 scrap and 20s shield', 2.5)
+      } else message(s, 'Blue ticket  ' + s.passes.length + '/3   +150 scrap', 2.1)
+    }
+  }
+  if (index >= 6 && index < 9 && !s.files.includes(index - 6)) {
     const file = files[index - 6]
     if (dist(s.p, file) < 1.14 && clear(s, s.p, file, 0.02)) {
       s.files.push(index - 6)
@@ -1419,7 +1443,14 @@ function tickRooms(s, dt) {
   const r = s.roomShock
   if (r) {
     r.age += dt
-    if (r.index !== index || r.age >= 3.34) {
+    // Let a brisk approach compress the anticipation. Otherwise the player
+    // could walk through the carriage door before the second cue lands.
+    if (r.index >= 9) {
+      const range = dist(s.p, r)
+      if (r.age < r.hit + 0.9) r.age += Math.min(dt * 1.8, Math.max(0, r.range - range) * 0.36)
+      r.range = range
+    }
+    if (r.index !== index || r.age >= 3.34 || (index >= 9 && !clear(s, s.p, r, -0.15, 1.43))) {
       s.roomShock = null
       return
     }
@@ -1427,19 +1458,30 @@ function tickRooms(s, dt) {
       r.struck = true
       s.emit(r.sound, r)
     }
+    if (r.index === 11 && !r.second && r.age >= r.hit + 0.51) {
+      r.second = true
+      s.emit('stowaway', r)
+    }
     return
   }
   if (index < 0 || (index < 6 && s.p.x > -8.35) || s.shockTimes[index] > s.time) return
   const place = ambiences[index]
   const d = dist(place, s.p)
+  // Keep the carriage apparition on the platform side of the entrance.
+  if (index === 11 && (s.p.x < -25.21 || Math.abs(s.p.z - place.z) > 1.85)) return
   const dot = (place.x - s.p.x) * s.view.x + (place.z - s.p.z) * s.view.z
   if (index >= 3) {
-    if (d > (index >= 6 ? 3.94 : 6.65) || dot < d * 0.52 || !clear(s, s.p, place, -0.15, 1.43)) return
+    if (
+      d > (index >= 9 ? 4.58 : index >= 6 ? 3.94 : 6.65) ||
+      dot < d * 0.52 ||
+      !clear(s, s.p, place, -0.15, 1.43)
+    )
+      return
   } else if (index !== 1 && (d > 6.15 || dot < d * 0.49)) return
   if (index === 1 && (s.p.z < 1.25 || s.p.z > 8.75)) return
   if (s.mobs.some((m) => dist(s.p, m) < 1.85)) return
   s.shockTimes[index] = s.time + 36 + s.random() * 12
-  s.roomShock = { index, ...place, age: 0, struck: false }
+  s.roomShock = { index, ...place, age: 0, struck: false, range: d }
   s.emit('unrest', s.roomShock)
 }
 function tickDread(s, dt) {

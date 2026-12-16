@@ -1,3 +1,4 @@
+import { condensation } from './finish.js'
 import * as T from './assets/three.module.min.js'
 import { Batch, group, lit, mesh, texture } from './geometry.js'
 
@@ -191,7 +192,7 @@ export function glove(parent, alloy, left = false) {
       const digit = n === 12
       const piping = digit && (i === 1 || i === 5 || i === 7 || i === 11)
       const bulge = digit ? 0.98 + 0.045 * Math.cos(a * 2 + v * 13) : 1
-      const pad = digit && i > 6 ? 1.08 : 1
+      const pad = digit && i > 6 ? 1.09 : 1
       // Flatten the inside of the fingers, crown each knuckle and leave
       // a compressed fold across the soft side of the bending joint.
       const curve = (value, p) => Math.sign(value) * Math.abs(value) ** p
@@ -358,6 +359,7 @@ export function glove(parent, alloy, left = false) {
   const panels = leather.clone()
   panels.customProgramCacheKey = () => 'ashford-glove'
   panels.onBeforeCompile = (shader) => {
+    shader.uniforms.gloveProbe = alloy.environment
     shader.uniforms.tension = tension
     shader.uniforms.webbing = { value: meshTex }
     shader.vertexShader =
@@ -370,7 +372,7 @@ export function glove(parent, alloy, left = false) {
     `,
       )
     shader.fragmentShader =
-      'varying float digit; uniform float tension; uniform sampler2D webbing;\n' +
+      'uniform samplerCube gloveProbe; varying float digit; uniform float tension; uniform sampler2D webbing;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -422,6 +424,22 @@ export function glove(parent, alloy, left = false) {
       float compression=(.2+.8*tension)*max(web,jointZone)*inside;
       diffuseColor.rgb*=1.+compression*(wrinkle-.64)*.75;
       diffuseColor.rgb+=vec3(.013,.011,.007)*compression*wrinkle;
+      // Palmar suede panels with an embossed crosshatch, compressed ridges
+      // over the joints, and rubbed-through tan edges on contact surfaces.
+      vec2 grainUV=q*mix(vec2(77.,40.),vec2(26.,23.),digit);
+      vec2 thread=vec2(grainUV.x+grainUV.y,grainUV.x-grainUV.y);
+      float threadAA=1.-smoothstep(.24,.68,length(fwidth(thread)));
+      float diamond=min(abs(fract(thread.x)-.5),abs(fract(thread.y)-.5));
+      float emboss=(1.-smoothstep(.02,.135,diamond))*threadAA*reinforcement;
+      float creaseLine=sin(q.y*72.+5.*sin(q.x*11.+tension));
+      float polishLine=smoothstep(.37,.97,creaseLine)*jointZone;
+      float wearMask=clamp(scuffed*.47+pad*.45+.42*polishLine,.0,1.);
+      float dirt=smoothstep(.022,.112,textile.g+.31*hide.g);
+      vec3 suede=vec3(.078,.051,.026)*(.27+.73*dirt);
+      diffuseColor.rgb+=suede*(.21+.79*wearMask)*inside;
+      diffuseColor.rgb*=1.-.38*emboss-.27*polishLine;
+      diffuseColor.rgb+=vec3(.052,.038,.022)*rim*scuffed;
+      diffuseColor.rgb*=.75+.34*dirt;
       totalEmissiveRadiance+=diffuseColor.rgb*vec3(.123,.138,.155);
     `,
         )
@@ -430,12 +448,17 @@ export function glove(parent, alloy, left = false) {
           `
       vec3 wetReflect=reflect(-normalize(vViewPosition),normal);
       float softbox=pow(max(0.,1.-abs(wetReflect.y-.56)),9.);
+      vec3 reflec=inverseTransformDirection(wetReflect,viewMatrix);
+      vec3 ceilingLight=textureLod(gloveProbe,reflec,3.7).rgb;
+      outgoingLight+=min(vec3(.13),ceilingLight)*(.12+.44*wearMask)*(.86-.51*emboss);
+      outgoingLight+=vec3(.039,.034,.027)*wearMask*softbox;
       outgoingLight+=vec3(.016,.02,.021)*softbox*reinforcement*(.28+scuffed);
       float fuzz=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);
       outgoingLight+=vec3(.016,.022,.026)*fuzz*(.32+val+pad*.28)*(.7+.44*normal.y);
       #include <opaque_fragment>
     `,
         )
+    condensation(shader, 'q*mix(vec2(29.,19.),vec2(12.,11.),digit)', 'reinforcement', '0.48')
   }
   const skin = new T.SkinnedMesh(geo, panels)
   skin.add(bone)
@@ -510,6 +533,32 @@ export function glove(parent, alloy, left = false) {
       0.0018,
       0.0012,
       5,
+    )
+  }
+  // Follow the taper from the palm into the wrist. Sink the piping into the
+  // leather so that it stays attached from either side when the palm turns.
+  for (const y of [-0.013, 0.002]) {
+    line(
+      leather,
+      0xbda98d,
+      [
+        [0.005, y, 0.039],
+        [-0.004, y, 0.057],
+        [-0.01, y - 0.003, 0.075],
+        [-0.011, y - 0.01, 0.087],
+      ],
+      0.0026,
+    )
+    line(
+      weave,
+      0xf4d6a6,
+      [
+        [0.003, y, 0.039],
+        [-0.006, y, 0.057],
+        [-0.012, y - 0.003, 0.075],
+        [-0.013, y - 0.01, 0.087],
+      ],
+      0.00064,
     )
   }
   const slope = 2.05
@@ -595,13 +644,18 @@ export function glove(parent, alloy, left = false) {
   const sleeve = jacket(hand, ripstop, left ? -1 : 1)
   const curls = new Float32Array(5).fill(left ? 0.14 : 1)
   const tips = curls.slice()
+  let time = 0
 
   function animate(dt, grasp, trigger, thumbTouch) {
+    time += dt
     tension.value = (curls[1] + curls[2] + curls[3]) / 3
     for (let j = 0; j < 5; j++) {
       const [base, middle, end] = digits[j]
       const requested = j === 0 ? trigger : j === 4 ? Math.max(grasp, thumbTouch * 0.64) : grasp
-      const goal = 0.127 + requested * 0.873 + (j < 4 ? j * 0.057 * (1 - requested) : 0)
+      const idle = left
+        ? (1 - requested) * (0.022 * Math.sin(time * 2.5 + j * 0.81) + 0.012 * Math.sin(time * 3.2 - j))
+        : 0
+      const goal = 0.127 + requested * 0.873 + idle + (j < 4 ? j * 0.057 * (1 - requested) : 0)
       curls[j] = T.MathUtils.damp(curls[j], goal, j === 0 ? 37 : 25 - j * 1.8, dt)
       const f = curls[j]
       tips[j] = T.MathUtils.damp(tips[j], f, f > tips[j] ? 32 - j * 2 : 24, dt)

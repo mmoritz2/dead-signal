@@ -171,7 +171,7 @@ function notices(rand) {
   return lit(t, { alphaTest: 0.46, side: T.DoubleSide, specular: 0x0a0a0a })
 }
 
-export function ruins(scene, maps, decay, velvet, dark, exchange) {
+export function ruins(scene, maps, decay, velvet, dark, exchange, detailRoot = scene) {
   let seed = 29031
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const [, tile, slab, rust] = decay
@@ -405,7 +405,7 @@ export function ruins(scene, maps, decay, velvet, dark, exchange) {
       )
     }
   }
-  const debris = group(scene)
+  const debris = group(detailRoot)
   hall.build(debris)
   annex.build(debris)
   for (const part of debris.children) {

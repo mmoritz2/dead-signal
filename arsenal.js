@@ -1,3 +1,4 @@
+import { condensation } from './finish.js'
 import * as T from './assets/three.module.min.js'
 import { Batch, group, mesh, lit, texture, V, gradient } from './geometry.js'
 import { glove } from './gloves.js'
@@ -53,6 +54,11 @@ function wornAlloy(map, alloy, bright = false) {
       // Keep grime on the flats and a thin line of exposed metal on edges.
       diffuseColor.rgb*=.61+.51*rub+.18*edge;
       diffuseColor.rgb+=finish*(.29+.26*edge+.49*fleck);
+      // Pitting catches cold highlights below chipped high edges.
+      float nickLine=abs(finish.g-texture2D(patina,vMapUv+vec2(.0019,.0)).g);
+      float chip=smoothstep(.053,.2,nickLine)*(.22+.78*edge);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.164,.14),chip);
+      diffuseColor.rgb*=.84+.27*smoothstep(.019,.19,wornTex.g);
       float oil=clamp(.27+1.42*diffuseColor.g+brushing*.36,0.,1.);
     `,
         )
@@ -99,11 +105,24 @@ function wornAlloy(map, alloy, bright = false) {
       float sheen=pow(saturate(1.-abs(ref.y-.63)),13.);
       outgoingLight+=vec3(.056,.071,.087)*sheen*(.17+rub+fleck)*nearHand;
       outgoingLight*=.82+.23*rub+.19*fleck;
+      // Local strip reflections read from the world-space light position
+      // on each side of the doorway, with a wider lobe across the brushing.
+      float inside=step(21.,propWorld.z)*(1.-step(-7.,propWorld.x));
+      vec3 shade=propWorld.x< -20.5?vec3(1.,.58,.21):propWorld.x< -13.?vec3(.4,.79,.91):vec3(1.,.11,.053);
+      float lampX=propWorld.x< -26.? -27.6:propWorld.x< -20.5?-23.58:propWorld.x< -13.?-16.75:-10.08;
+      float lampY=propWorld.x< -26.?2.56:3.77;
+      vec2 stripHit=propWorld.xz+ref.xz*(lampY-propWorld.y)/max(.05,ref.y);
+      float profile=abs(stripHit.x-lampX);
+      float bar=1.-smoothstep(.65,1.23,abs(mod(stripHit.y-22.26,3.9)-1.95));
+      float lobe=(exp(-profile*1.63)*.24+exp(-profile*7.)*.72)*smoothstep(.12,.64,ref.y);
+      outgoingLight+=shade*inside*lobe*(.3+.7*bar)*(.38+oil*.64)*polish;
+      outgoingLight+=vec3(.092,.083,.069)*(chip+bead)*nearHand*(.37+grazing);
       float palm=min(distance(propWorld,palms[0]),distance(propWorld,palms[1]));
       outgoingLight*=mix(.32,1.,smoothstep(.034,.113,palm));
       #include <opaque_fragment>
     `,
         )
+    condensation(shader, 'vMapUv*vec2(21.,14.)', '(.44+.56*rub)', '0.58')
   }
   return mat
 }
