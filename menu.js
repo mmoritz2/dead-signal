@@ -105,7 +105,7 @@ $('help').onclick = () =>
   show(
     'Controls',
     '<p>Survive the infected. Spend scrap to open the north gate, restore power and call the last train after three rounds.</p><small>Desktop</small>' +
-      row('Move / Look', 'WASD / Hold right + drag') +
+      row('Move / Look', 'WASD / Left or right drag') +
       row('Flashlight / Body camera', 'L / C') +
       row('Turn / 180°', '← → / Q') +
       row('Fire / Reload', 'Left click / R') +

@@ -293,6 +293,7 @@ function reset() {
   cameraFX.reset()
   yaw = pitch = vx = vz = 0
   trigger = false
+  cancelMouse()
   keys.clear()
   turnReady = true
   shown = ''
@@ -314,8 +315,7 @@ function home() {
   s = null
   shown = ''
   audio(false)
-  looking = false
-  canvas.style.cursor = ''
+  cancelMouse()
   $('panel').close()
   $('hud').hidden = true
   $('menu').hidden = false
@@ -416,8 +416,7 @@ function status() {
   trigger = false
   audio(false)
   if (session) return
-  looking = false
-  canvas.style.cursor = ''
+  cancelMouse()
   $('hud').hidden = true
   show(
     title(),
@@ -435,7 +434,7 @@ function status() {
       s.bosses +
       ' bosses</p>' +
       (s.mode === 'paused'
-        ? '<p>Move with WASD. Hold right mouse and drag to look. Left-click to fire. L toggles your flashlight. C switches the body camera. Q turns 180°. E interacts. R reloads. Space triggers a shockwave.</p>'
+        ? '<p>Move with WASD. Left-click to fire. Drag with either mouse button to look. L toggles your flashlight. C switches the body camera. Q turns 180°. E interacts. R reloads. Space triggers a shockwave.</p>'
         : ''),
     [
       [s.mode === 'paused' ? 'Resume' : 'Play again', resume],
@@ -480,40 +479,65 @@ addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('blur', () => {
   if (playing() && !session) pause()
 })
+// Wait for release to distinguish a shot from the start of a look gesture.
+const dragPixels = 5,
+  clickMs = 350
+let leftPress = null,
+  rightHeld = false
+function syncMouseLook() {
+  looking = rightHeld || !!leftPress?.dragging
+  canvas.style.cursor = looking ? 'none' : ''
+}
+function cancelMouse() {
+  leftPress = null
+  rightHeld = false
+  syncMouseLook()
+}
 canvas.addEventListener('contextmenu', (e) => e.preventDefault())
 canvas.addEventListener('pointerdown', (e) => {
   if (playing() && !session && e.pointerType === 'mouse') canvas.setPointerCapture(e.pointerId)
 })
 canvas.addEventListener('mousedown', (e) => {
   if (!playing() || session) return
-  if (e.button === 2) {
-    e.preventDefault()
-    looking = true
-    canvas.style.cursor = 'none'
-  }
-  if (e.button === 0) {
-    trigger = true
-    fire()
-  }
+  if (e.button === 0) leftPress = { x: e.clientX, y: e.clientY, time: e.timeStamp, dragging: false }
+  else if (e.button === 2) rightHeld = true
+  else return
+  e.preventDefault()
+  syncMouseLook()
 })
 addEventListener('mouseup', (e) => {
   if (session) return
-  if (e.button === 2) {
-    looking = false
-    canvas.style.cursor = ''
+  if (e.button === 0 && leftPress) {
+    const { x, y, time, dragging } = leftPress
+    leftPress = null
+    if (!dragging && e.timeStamp - time <= clickMs && Math.hypot(e.clientX - x, e.clientY - y) < dragPixels)
+      fire()
   }
-  if (e.button === 0) trigger = false
+  if (e.button === 2) rightHeld = false
+  syncMouseLook()
 })
-canvas.addEventListener('pointercancel', () => {
-  if (!session) {
-    looking = trigger = false
-    canvas.style.cursor = ''
-  }
-})
+canvas.addEventListener('pointercancel', cancelMouse)
+canvas.addEventListener('lostpointercapture', cancelMouse)
 addEventListener('mousemove', (e) => {
-  if (!playing() || session || !looking) return
-  yaw -= e.movementX * 0.000055 * prefs.sensitivity
-  pitch = T.MathUtils.clamp(pitch - e.movementY * 0.00004 * prefs.sensitivity, -1.42, 1.42)
+  if (!playing() || session) return
+  let dx = e.movementX,
+    dy = e.movementY
+  if (leftPress && !leftPress.dragging) {
+    const x = e.clientX - leftPress.x,
+      y = e.clientY - leftPress.y
+    if (Math.hypot(x, y) >= dragPixels) {
+      leftPress.dragging = true
+      // Include the initial few pixels exactly once. Right drag already applied them.
+      if (!rightHeld) {
+        dx = x
+        dy = y
+      }
+      syncMouseLook()
+    }
+  }
+  if (!looking) return
+  yaw -= dx * 0.000055 * prefs.sensitivity
+  pitch = T.MathUtils.clamp(pitch - dy * 0.00004 * prefs.sensitivity, -1.42, 1.42)
 })
 function emit(type, p) {
   if (type === 'teleport') {
@@ -819,7 +843,7 @@ function draw() {
                       : vrHint ||
                         locate ||
                         (!session && s.time < 5 && !s.kills
-                          ? 'Left click • Fire  /  Right drag • Look  /  L • Light'
+                          ? 'Left click • Fire  /  Left drag • Look  /  L • Light'
                           : '')
   const round = 'ROUND ' + pad(s.round),
     ammo = s.effects.surge ? '∞' : s.reload ? 'RELOADING' : pad(s.ammo) + ' / ' + s.capacity,
