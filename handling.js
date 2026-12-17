@@ -378,10 +378,13 @@ export function handling(scene, device, alloy) {
       (gripping && s.roll.side === 'left') || carrying || mode === 'removing'
         ? 0.95
         : Math.max(blend, grip * 0.88)
-    const flinch =
-      s.fright?.burst && s.fright.kind >= 10 && mode === 'free' && !gripping && !curl
-        ? Math.exp(-((s.fright.charge - 0.414) ** 2) * 71)
-        : 0
+    const ambush = s.roomShock?.index >= 12 ? s.roomShock : null
+    const impact = ambush
+      ? ambush.age - ambush.hit - ambush.follow - 0.079
+      : s.fright?.burst && s.fright.kind >= 10
+        ? s.fright.charge - 0.414
+        : 10
+    const flinch = mode === 'free' && !gripping && !curl ? Math.exp(-(impact ** 2) * 71) : 0
     left.animate(
       dt,
       curl,

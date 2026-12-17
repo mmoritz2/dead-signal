@@ -162,7 +162,7 @@ export function serviceWing(
   }
   sign('LAUNDRY   →', -15.04, 2.32, -0.23, 2.28, 0.433, PI, '#bce8ed')
   sign('←   DISPATCH', -14.91, 2.39, 10.24, 2.47, 0.44, 0, '#bce8ed')
-  box(brick, W, -23, 2.5, -10.12, 12, 5, 0.24, 0, 2.77)
+  // Laundry now shares the intake partition.
   box(brick, W, -23, 2.5, 21.12, 12, 5, 0.24, 0, 2.77)
   b.build(shell)
   for (let i = 0; i < 3; i++) {

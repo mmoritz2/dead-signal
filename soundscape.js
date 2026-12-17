@@ -174,6 +174,34 @@ export function createMix(ctx, out) {
         return clip('scrape', 0.32, p, 1.49)
       case 'doubleTake':
         return clip('snarl', 0.34, p, 1.33, 0.27)
+      case 'primed':
+        clip('hinge', 0.38, p, 0.82)
+        clip('lock', 0.26, p, 0.56, 0.23)
+        return clip('bell', 0.24, p, 1.32, 0.32)
+      case 'ripCurtain':
+        clip('scrape', 0.43, p, 1.68)
+        return clip('snap', 0.21, p, 0.66, 0.073)
+      case 'clothRush':
+        clip('rush', 0.34, p, 1.67)
+        clip('shriek', 0.39, p, 1.19, 0.056)
+        return clip('breath', 0.32, p, 0.83, 0.48)
+      case 'grateDrop':
+        clip('hinge', 0.42, p, 1.74)
+        clip('crash', 0.38, p, 0.97, 0.105)
+        return clip('rail', 0.26, p, 1.47, 0.24)
+      case 'splashDown':
+        clip('thud', 0.52, p, 0.68)
+        clip('rush', 0.39, p, 1.54, 0.014)
+        return clip('snarl', 0.46, p, 0.94, 0.121)
+      case 'floodgate':
+        clip('lock', 0.31, p, 0.61)
+        clip('scrape', 0.41, p, 0.74, 0.073)
+        return clip('rail', 0.33, p, 0.75, 0.251)
+      case 'undertowRush':
+        clip('thud', 0.43, p, 0.67)
+        clip('shriek', 0.33, p, 0.72, 0.025)
+        clip('snarl', 0.31, { x: p.x - 0.64, z: p.z + 0.81 }, 1.21, 0.13)
+        return clip('breath', 0.39, p, 0.87, 0.64)
       case 'toll':
         clip('bell', 0.46, p, 0.72)
         return clip('bell', 0.26, p, 1.08, 0.46)
@@ -476,11 +504,17 @@ export function createMix(ctx, out) {
     if (dist < 1.5) walking += dist
     if (walking > 0.99) {
       walking = 0
+      if (s.p.x < -7.2 && s.p.z < -10 && s.valves.length < 3)
+        clip('rush', 0.078, null, 1.71 * vary(), 0.049, foot % 2 ? 0.22 : -0.22)
       clip('step', 0.115, null, 1.25 * vary(), 0, foot++ % 2 ? 0.24 : -0.24)
     }
     if (t < nextBeat) return
     const hall = ['Platform 04', 'Ticket Hall', 'Grand Cinema', 'Chapel', 'Postmortem'].includes(room(s.p))
-    wet.gain.setTargetAtTime(s.dark ? 0.49 : hall ? 0.31 : 0.16, ctx.currentTime, 0.25)
+    wet.gain.setTargetAtTime(
+      s.p.x < -7.2 && s.p.z < -10 ? 0.39 : s.dark ? 0.49 : hall ? 0.31 : 0.16,
+      ctx.currentTime,
+      0.25,
+    )
     let closest,
       range = Infinity
     for (const m of s.mobs) {

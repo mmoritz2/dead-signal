@@ -32,7 +32,7 @@ function jacket(hand, canvas, side) {
       (1 - 0.19 * T.MathUtils.smoothstep(t, 0.85, 1))
     pos.setXYZ(i, x * radius, t * 0.287, z * radius * 0.93)
     const shade =
-      (0.71 + folds * 0.178 * ridge + 0.25 * cuff + 0.17 * seam) *
+      (0.81 + folds * 0.178 * ridge + 0.25 * cuff + 0.17 * seam) *
       (1 - 0.68 * T.MathUtils.smoothstep(t, 0.83, 1))
     // A faded ochre thread catches light along the folded cuff.
     const selvage = t > 0.092 && t < 0.116 ? 1 : 0
@@ -167,12 +167,17 @@ export function glove(parent, alloy, left = false) {
   const root = group(parent),
     hand = group(root)
   if (left) hand.scale.x = -1
-  const [meshTex] = alloy.field
-  const suede = alloy.nightshift[2],
+  const meshTex = alloy.flood[2]
+  const suede = alloy.rescue[2],
     ripstop = alloy.patrol[2]
   const leather = lit(suede, { bumpMap: suede, bumpScale: 0.00056, shininess: 43, specular: 0x35312b }),
     weave = lit(meshTex, { bumpMap: meshTex, bumpScale: 0.0011, shininess: 12, specular: 0x161615 }),
-    metal = lit(alloy[1])
+    metal = lit(alloy.flood[3], {
+      bumpMap: alloy.flood[3],
+      bumpScale: 0.00022,
+      shininess: 61,
+      specular: 0x6a685b,
+    })
   const b = new Batch(),
     bone = new T.Bone(),
     bones = [bone],
@@ -392,11 +397,14 @@ export function glove(parent, alloy, left = false) {
   // reinforcement bends with the bones and costs no extra draws per digit.
   const tension = { value: 0 }
   const panels = leather.clone()
+  panels.bumpMap = alloy.flood[2]
+  panels.bumpScale = 0.00032
+  panels.specular.setHex(0x231d18)
   panels.customProgramCacheKey = () => 'ashford-glove'
   panels.onBeforeCompile = (shader) => {
     shader.uniforms.gloveProbe = alloy.environment
     shader.uniforms.tension = tension
-    shader.uniforms.hideGrain = { value: alloy.rescue[2] }
+    shader.uniforms.hideGrain = { value: alloy.nightshift[2] }
     shader.uniforms.webbing = { value: meshTex }
     shader.vertexShader =
       'attribute float segment; varying float section;\n' +
@@ -493,7 +501,17 @@ export function glove(parent, alloy, left = false) {
       float piping=1.-smoothstep(.005,.03+aa,abs(line-.14));
       guardRubber+=vec3(.074,.061,.039)*piping;
       diffuseColor.rgb=mix(diffuseColor.rgb,guardRubber*(.84+.42*ridge),guard);
-      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.137,.139,.145);
+      // Double layers of woven coyote canvas wrap from the back of the
+      // glove around the edges of the palm. The insides stay dark suede.
+      float gusset=(.48+.52*abs(sin(6.283*q.x)))*(1.-guard);
+      float bound=1.-smoothstep(.007,.019+aa,abs(abs(q.x-.5)-.13));
+      vec3 canvas=vec3(.015,.011,.009)+textile*vec3(1.26,1.31,1.37);
+      float cuff=(1.-smoothstep(.12,.29,q.y))*(1.-digit);
+      float insert=clamp(.73*(1.-inside)+.49*distal+.47*cuff+.37*pad,0.,1.);
+      diffuseColor.rgb=mix(diffuseColor.rgb,canvas*(.73+.46*vColor.r),gusset*insert);
+      diffuseColor.rgb*=1.-.46*bound-.37*jointZone-.32*rim;
+      diffuseColor.rgb+=vec3(.117,.091,.063)*seam*stitch;
+      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.156,.149,.136);
     `,
         )
         .replace(
@@ -508,6 +526,8 @@ export function glove(parent, alloy, left = false) {
       outgoingLight+=vec3(.016,.02,.021)*softbox*reinforcement*(.28+scuffed);
       float fuzz=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);
       outgoingLight+=vec3(.066,.041,.022)*fuzz*wornPatch*(.46+napHeight)*(1.-guard);
+      // A grazing highlight follows each eye across damp raised fibres.
+      outgoingLight+=vec3(.078,.056,.024)*gusset*insert*fuzz;
       outgoingLight+=vec3(.016,.022,.026)*fuzz*(.32+val+pad*.28)*(.7+.44*normal.y);
       #include <opaque_fragment>
     `,
@@ -522,10 +542,33 @@ export function glove(parent, alloy, left = false) {
   // Reinforced knuckles, seams and a cinched wrist strap.
   for (let j = 0; j < 4; j++) {
     const y = 0.032 - j * 0.021
-    b.ball(weave, 0x8b9195, 0.046, y, 0.004 + j * 0.003, 0.009, 0.0115, 0.018, 10)
-    b.ball(leather, 0x787b78, 0.052, y, 0.006 + j * 0.003, 0.005, 0.009, 0.013, 8)
+    b.ball(weave, 0xefdbb7, 0.046, y, 0.004 + j * 0.003, 0.009, 0.0115, 0.018, 10)
+    b.ball(leather, 0x454847, 0.052, y, 0.006 + j * 0.003, 0.005, 0.009, 0.013, 8)
     b.ball(weave, 0xc4c3bf, 0.045, y * 0.87, 0.033, 0.008, 0.009, 0.019, 8)
   }
+  // Low, lapped seam between the web of the thumb and the wrist.
+  // Corded reinforcement and the thread ends cast a real silhouette.
+  for (let j = 0; j < 4; j++) {
+    const y = 0.032 - j * 0.021
+    for (let k = -1; k <= 1; k++)
+      b.ball(leather, 0x5b554f, 0.055, y, 0.007 + j * 0.003 + k * 0.006, 0.0031, 0.0073, 0.00165, 7)
+    for (let i = 0; i < 7; i++) {
+      const f = i / 6
+      b.ball(
+        weave,
+        0xf1d29f,
+        0.054 - 0.009 * f * f,
+        y * (1 - 0.16 * f) - 0.008,
+        0.023 + 0.041 * f,
+        0.00134,
+        0.0011,
+        0.002,
+        5,
+      )
+    }
+  }
+  b.ball(weave, 0xbea884, 0.008, 0.017, 0.051, 0.024, 0.031, 0.031, 16)
+  b.ball(leather, 0x5e5445, 0.004, 0.018, 0.046, 0.021, 0.026, 0.028, 14)
   // Back-of-hand ribs are low relief. Add them to the existing material batches.
   const line = (material, color, points, r) =>
     b.add(
@@ -574,7 +617,7 @@ export function glove(parent, alloy, left = false) {
       0.0008,
     )
   }
-  b.ball(weave, 0x92918c, 0.009, 0.015, 0.047, 0.021, 0.029, 0.028, 16)
+
   for (let j = 0; j < 12; j++) {
     const t = j / 11
     b.ball(

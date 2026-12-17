@@ -1,3 +1,4 @@
+import { floodWing } from './flood.js'
 import { platformZero } from './platform.js'
 import { clinicWing } from './clinic.js'
 import { serviceWing } from './service.js'
@@ -510,6 +511,8 @@ export function station(
     emergency,
     keyLight,
   })
+  const flood = floodWing(world, maps, outfit, { sign, relay })
+  sign('PUMPS   ←', -6.9, 3.31, -5.97, 2.06, 0.424, Math.PI / 2, '#a1e6cb')
   b.build(scene)
   const showRuins = ruins(world, maps, decay, velvet, dark, exchange, scene)
   const platform = platformZero(lower, maps, outfit, { halo, sign, dark, relay })
@@ -583,5 +586,6 @@ export function station(
     service(s, camera)
     infirmary(s)
     platform(s)
+    flood(s)
   }
 }

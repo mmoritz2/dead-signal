@@ -1,3 +1,12 @@
+import {
+  floodNames,
+  floodIndex,
+  floodWalls,
+  equipment as pumps,
+  valves,
+  floodIncidents,
+  floodSpawns,
+} from './flood-plan.js'
 import { contact, advanceImpact, steer, distress } from './response.js'
 import { subNames, subIndex, subWalls, subProps, subIncidents, passes, subArrivals } from './platform-plan.js'
 import {
@@ -64,7 +73,8 @@ export const boxes = { cache: [-2.15, 1.8], vault: [10.6, -14.9] }
 // The train's service door opens into the old west wing. Both entrances
 // are free, and the route never bypasses the north gate.
 export const westWalls = [
-  [-18, -14, 22, 8, 5],
+  ...floodWalls,
+  ...pumps,
   [-7.19, -12.75, 0.43, 10.5, 5],
   [-7.19, 6, 0.43, 21, 5],
   [-7.19, 20.25, 0.43, 1.5, 5],
@@ -248,31 +258,33 @@ export const guns = {
 }
 export const prizes = Object.keys(guns).filter((id) => id !== 'arc' && id !== 'siphon')
 export const room = (p) =>
-  p.z > 21
-    ? (subNames[subIndex(p)] ?? clinicNames[clinicIndex(p)])
-    : p.x < -17
-      ? wingNames[wingIndex(p)]
-      : p.x < -7.2
-        ? p.z < 0
-          ? 'Postmortem'
-          : p.z < 10
-            ? 'Chapel'
-            : 'Lost Property'
-        : p.z > 10
-          ? p.x < 2
-            ? 'Ticket Hall'
-            : p.x < 11
-              ? 'Boiler Room'
-              : 'Cold Storage'
-          : p.x < 7.2
-            ? p.z < -10
-              ? 'North Relay'
-              : 'Platform 04'
-            : p.z > 0
-              ? 'Grand Cinema'
-              : p.z > -10
-                ? 'Ward 6'
-                : 'Projection'
+  floodIndex(p) >= 0
+    ? floodNames[floodIndex(p)]
+    : p.z > 21
+      ? (subNames[subIndex(p)] ?? clinicNames[clinicIndex(p)])
+      : p.x < -17
+        ? wingNames[wingIndex(p)]
+        : p.x < -7.2
+          ? p.z < 0
+            ? 'Postmortem'
+            : p.z < 10
+              ? 'Chapel'
+              : 'Lost Property'
+          : p.z > 10
+            ? p.x < 2
+              ? 'Ticket Hall'
+              : p.x < 11
+                ? 'Boiler Room'
+                : 'Cold Storage'
+            : p.x < 7.2
+              ? p.z < -10
+                ? 'North Relay'
+                : 'Platform 04'
+              : p.z > 0
+                ? 'Grand Cinema'
+                : p.z > -10
+                  ? 'Ward 6'
+                  : 'Projection'
 function syncDoors(s) {
   s.blocks = [
     ...walls,
@@ -462,6 +474,7 @@ export function create(emit = () => {}, random = Math.random) {
     shockTimes: Array(ambiences.length).fill(0),
     files: [],
     passes: [],
+    valves: [],
     visitorIn: 1.9,
     visits: 0,
     lastRoom: 'Platform 04',
@@ -498,6 +511,7 @@ function spawn(s, ambush) {
   if (s.p.x < -7.2)
     options.push([-15, -8.7], [-8.55, -1.45], [-15.2, 1.34], [-8.25, 8.9], [-15.46, 19.77], [-9, 11.25])
   if (s.p.x < -15.4) options.push(...arrivals)
+  if (floodIndex(s.p) >= 0) options.push(...floodSpawns)
   if (subIndex(s.p) >= 0) options.push(...subArrivals)
   if (s.p.z > 21)
     options.push([-6.21, 31.8], [0.96, 32.07], [3.33, 22.34], [9.8, 31.6], [12.17, 31.82], [19.18, 22.65])
@@ -573,6 +587,7 @@ function spawn(s, ambush) {
   if (!ambush && !hunter.hunt && !heavy && (i === 0 || i % 3 === 2)) hunter.mask = (Math.floor(i / 3) + 1) % 4
   hunter.responder =
     !ambush && !hunter.hunt && !boss && (hunter.mask == null || i === 0) && (i % 4 === 0 || heavy)
+  hunter.drowned = !boss && (floodIndex(s.p) >= 0 || (!hunter.responder && i % 3 === 1))
   if (!ambush) s.pending--
   s.route = 0
   if (boss) {
@@ -581,6 +596,11 @@ function spawn(s, ambush) {
   } else if (!hunter.hunt) s.emit('groan', { x, z })
 }
 export function objective(s) {
+  if (floodIndex(s.p) >= 0)
+    return s.valves.length === 3
+      ? 'Pumps running • Exit via Decon or Laundry'
+      : 'Red valves  ' + s.valves.length + '/3 • ' + floodNames.find((_, i) => !s.valves.includes(i))
+
   if (subIndex(s.p) >= 0)
     return s.passes.length === 3
       ? 'All tickets found • Return via cloakroom'
@@ -1387,22 +1407,26 @@ const ambiences = [
   ...thresholds,
   ...incidents,
   ...subIncidents,
+  ...floodIncidents,
 ]
 function tickRooms(s, dt) {
+  const flood = floodIndex(s.p)
   const index =
-    s.p.z > 21
-      ? subIndex(s.p) >= 0
-        ? 9 + subIndex(s.p)
-        : 6 + clinicIndex(s.p)
-      : s.p.x < -17
-        ? 3 + wingIndex(s.p)
-        : s.p.x >= -7.2
-          ? -1
-          : s.p.z < 0
-            ? 0
-            : s.p.z < 10
-              ? 1
-              : 2
+    flood >= 0
+      ? 12 + flood
+      : s.p.z > 21
+        ? subIndex(s.p) >= 0
+          ? 9 + subIndex(s.p)
+          : 6 + clinicIndex(s.p)
+        : s.p.x < -17
+          ? 3 + wingIndex(s.p)
+          : s.p.x >= -7.2
+            ? -1
+            : s.p.z < 0
+              ? 0
+              : s.p.z < 10
+                ? 1
+                : 2
   if (
     index >= 0 &&
     index < 3 &&
@@ -1419,7 +1443,19 @@ function tickRooms(s, dt) {
       message(s, 'Three bells  •  +300 scrap and shield', 3)
     } else message(s, 'Lost bell  ' + s.bells.length + '/3   •   +250', 2.1)
   }
-  if (index >= 9 && !s.passes.includes(index - 9)) {
+  if (flood >= 0 && !s.valves.includes(flood)) {
+    const handle = valves[flood]
+    if (dist(s.p, handle) < 1.18 && clear(s, s.p, handle, 0.02)) {
+      s.valves.push(flood)
+      s.emit('primed', handle)
+      s.scrap += 125
+      if (s.valves.length === 3) {
+        s.effects.surge = Math.max(24, s.effects.surge)
+        message(s, 'Intake drained • 24s unlimited ammo', 3)
+      } else message(s, 'Valve ' + s.valves.length + '/3   +125 scrap', 2)
+    }
+  }
+  if (index >= 9 && index < 12 && !s.passes.includes(index - 9)) {
     const ticket = passes[index - 9]
     if (dist(s.p, ticket) < 1.06 && clear(s, s.p, ticket, 0.025)) {
       s.passes.push(index - 9)
@@ -1463,6 +1499,16 @@ function tickRooms(s, dt) {
       r.struck = true
       s.emit(r.sound, r)
     }
+    if (r.index >= 12) {
+      if (s.mobs.some((m) => dist(s.p, m) < 1.5)) {
+        s.roomShock = null
+        return
+      }
+      if (!r.second && r.age >= r.hit + r.follow) {
+        r.second = true
+        s.emit(r.release, r)
+      }
+    }
     if (r.index === 11 && !r.second && r.age >= r.hit + 0.51) {
       r.second = true
       s.emit('stowaway', r)
@@ -1477,7 +1523,7 @@ function tickRooms(s, dt) {
   const dot = (place.x - s.p.x) * s.view.x + (place.z - s.p.z) * s.view.z
   if (index >= 3) {
     if (
-      d > (index >= 9 ? 4.58 : index >= 6 ? 3.94 : 6.65) ||
+      d > (index >= 12 ? 5.46 : index >= 9 ? 4.58 : index >= 6 ? 3.94 : 6.65) ||
       dot < d * 0.52 ||
       !clear(s, s.p, place, -0.15, 1.43)
     )

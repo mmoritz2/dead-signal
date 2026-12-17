@@ -99,7 +99,7 @@ export function westWing(scene, maps, velvet, atlas, faces, { sign, halo, dark }
             [20.25, 1.5],
           ])
         box(wall, W, -7.41, 2.5, Z, 0.14, 5, D, 0, 2.4)
-      if (i === 0) box(wall, W, -12, 2.5, -10.12, 10, 5, 0.24, 0, 2.68)
+      // The two north entrances and their lintels belong to the intake.
     } else box(wall, W, -7.69, 2.5, 5, 0.12, 5, 10, 0, 2.7)
     for (const x of [-15.25, -8.75]) {
       for (const Z of [z - depth / 2, z + depth / 2]) {

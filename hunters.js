@@ -1,6 +1,18 @@
 // A lane records a real wall face (and inward sign) or ceiling underside,
 // along with a walkable strip below it. Each room has two approaches.
 const lanes = {
+  Decon: [
+    [-15.64, 3.19, -12.98, -10.88, 1],
+    [-10.31, 4.76, -15.74, -11.24],
+  ],
+  'Pump Hall': [
+    [-15.96, 3.22, -12.94, -10.94, -1],
+    [-19.23, 4.76, -16.96, -11.21],
+  ],
+  Intake: [
+    [-28.86, 3.13, -16.36, -12.46, 1],
+    [-24.96, 4.76, -15.92, -11.27],
+  ],
   Darkroom: [
     [-12.82, 3.18, 26.62, 30.98, 1],
     [-9.04, 4.76, 22.99, 30.55],

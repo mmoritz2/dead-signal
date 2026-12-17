@@ -21,6 +21,7 @@ function wornAlloy(map, alloy, bright = false) {
     shader.uniforms.palms = { value: alloy.palms }
     shader.uniforms.scratches = { value: wear }
     shader.uniforms.patina = { value: alloy.nightshift[3] }
+    shader.uniforms.anodized = { value: alloy.flood[3] }
     shader.uniforms.oxide = { value: alloy.rescue[3] }
     shader.uniforms.polish = { value: bright ? 0.64 : 0.46 }
     shader.vertexShader =
@@ -34,7 +35,7 @@ function wornAlloy(map, alloy, bright = false) {
     `,
       )
     shader.fragmentShader =
-      'varying vec3 propBevel,propWorld; uniform samplerCube roomProbe;uniform vec3 palms[2];uniform sampler2D scratches,patina,oxide;uniform float polish;\n' +
+      'varying vec3 propBevel,propWorld; uniform samplerCube roomProbe;uniform vec3 palms[2];uniform sampler2D scratches,patina,oxide,anodized;uniform float polish;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -68,6 +69,13 @@ function wornAlloy(map, alloy, bright = false) {
       diffuseColor.rgb=mix(diffuseColor.rgb*(.77+.39*flecks)+carbon*.33,
                     carbon*vec3(.74,.73,.71)+vec3(.101,.091,.076),raw*.67);
       scuff=clamp(scuff*.81+raw*.59+flecks*edge*.38,0.,1.);
+      // Fine stippled satin paint holds a wider highlight than exposed metal.
+      vec3 satin=texture2D(anodized,vMapUv*vec2(.73,.55)+.08).rgb;
+      float speck=smoothstep(.09,.235,satin.g);
+      float rubOff=smoothstep(.024,.132,satin.g);
+      float painted=(1.-smoothstep(.46,.63,polish))*(1.-edge*.78);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.007,.009,.011)+satin*.46+diffuseColor.rgb*.42,painted*.83);
+      diffuseColor.rgb+=speck*vec3(.109,.104,.084);
       float oil=clamp(.27+1.42*diffuseColor.g+brushing*.36,0.,1.);
     `,
         )
@@ -126,6 +134,16 @@ function wornAlloy(map, alloy, bright = false) {
       float lobe=(exp(-profile*1.63)*.24+exp(-profile*7.)*.72)*smoothstep(.12,.64,ref.y);
       outgoingLight+=shade*inside*lobe*(.3+.7*bar)*(.38+oil*.64)*polish;
       outgoingLight+=vec3(.092,.083,.069)*(chip+bead)*nearHand*(.37+grazing);
+      // View-dependent long, narrow reflections of the maintenance lights.
+      if(propWorld.x< -7.32 && propWorld.z< -10. && ref.y>.015){
+        float cx=propWorld.x< -22.?-25.46:propWorld.x< -15.8?-18.68:-11.42;
+        vec3 tint=cx< -22.?vec3(.27,.55,.97):cx< -15.8?vec3(1.,.29,.05):vec3(.33,.88,.8);
+        vec2 panel=abs(propWorld.xz+ref.xz*(3.7-propWorld.y)/ref.y-vec2(cx,-14.04));
+        float ray=panel.x+.79*max(0.,panel.y-1.06);
+        outgoingLight+=tint*(exp(-ray*2.5)*.15+.63*exp(-ray*8.))*(.4+rubOff+scuff);
+      }
+      outgoingLight*=1.-.17*painted*(1.-rubOff);
+      outgoingLight+=vec3(.08,.081,.084)*speck*(.19+grazing)*nearHand;
       float palm=min(distance(propWorld,palms[0]),distance(propWorld,palms[1]));
       outgoingLight*=mix(.32,1.,smoothstep(.034,.113,palm));
       #include <opaque_fragment>
@@ -318,6 +336,18 @@ function build(alloy, id) {
     }
     for (let i = 0; i < 4; i++)
       b.box(blue, 0x373737, a * (w + 0.003), 0.015, -0.116 + i * 0.003, 0.001, 0.022, 0.001, 0, 0, 0, 0.2)
+  }
+  // Recessed inspection panel under the moving upper. A pale registration
+  // line and old enamel witness marks catch the light from the rear.
+  for (const a of [-1, 1]) {
+    panel(blue, 0x292d2c, a * (w - 0.005), 0.046, -0.072, 0.009, 0.016, 0.119, 0.003)
+    panel(steel, 0x99988c, a * (w - 0.0006), 0.047, -0.06, 0.002, 0.007, 0.075, 0.0008)
+    for (let k = 0; k < 9; k++) {
+      b.box(blue, 0x262522, a * (w + 0.0007), 0.047, -0.091 + k * 0.008, 0.0014, 0.009, 0.003, 0, 0, 0, -0.27)
+    }
+    panel(blue, 0x353737, a * (w - 0.012), -0.009, 0.119, 0.014, 0.016, 0.011, 0.002)
+    tube(steel, 0xa49783, a * (w - 0.012), -0.009, 0.125, 0.0046, 0.003, 12)
+    tube(blue, coal, a * (w - 0.012), -0.009, 0.127, 0.0026, 0.0017, 6)
   }
   const stamp = marking(id)
   for (const a of [-1, 1]) {
@@ -602,6 +632,24 @@ function build(alloy, id) {
   }
   panel(blue, gunmetal, 0, 0.051, -length + 0.024, 0.015, 0.044, 0.026, 0.003)
   tube(steel, 0xe3ad67, 0, 0.068, -length + 0.038, 0.004, 0.003)
+  // Worn thumb rests and a folded canvas retention tab below the grip.
+  for (const a of [-1, 1]) {
+    panel(rubber, 0x807f72, a * 0.033, -0.084, 0.061, 0.013, 0.035, 0.064, 0.005, -0.24)
+    for (let i = 0; i < 7; i++)
+      b.box(blue, 0x544c42, a * 0.039, -0.097 + i * 0.004, 0.064, 0.003, 0.0026, 0.046, 0, 0, 0, -0.22)
+    pin(a * (w + 0.002), -0.039, 0.083, 0.0043)
+    b.cyl(leather, 0xd96627, a * (w + 0.003), -0.034, 0.071, 0.0031, 0.0021, 0, H, 12)
+  }
+  b.add(
+    steel,
+    0x8e8177,
+    new T.TorusGeometry(0.014, 0.0025, 6, 20).scale(0.89, 1.16, 1),
+    0,
+    -0.194,
+    0.105,
+    0.35,
+  )
+  panel(leather, 0xb59c79, 0, -0.191, 0.111, 0.018, 0.018, 0.025, 0.003, -0.41)
   b.build(base)
   return base
 }
@@ -668,7 +716,11 @@ export function emitter(parent, maps, alloy, held = true) {
   }
   function update(s, recoil, charge) {
     configure(s.gun)
-    model.children[0].position.z = recoil * (active === 'arc' ? 0.39 : 0.115)
+    // Short snap back, a pause at the stop and a spring return. The hand
+    // stays attached to the frame while the metal upper travels.
+    const phase = 0.205 - s.blast
+    const slide = T.MathUtils.smoothstep(phase, 0, 0.027) * (1 - T.MathUtils.smoothstep(phase, 0.038, 0.104))
+    model.children[0].position.z = slide * (active === 'arc' ? 0.047 : 0.021)
     installed.visible = s.magazine || !!s.reload
     installed.position.y = -0.159 - charge * 0.31
     installed.rotation.x = charge * -0.26
@@ -705,5 +757,93 @@ export function emitter(parent, maps, alloy, held = true) {
     update,
     stow,
     tip: () => V(0, 0.015, -designs[active][0] - 0.056),
+  }
+}
+
+// Pool spent brass in one instanced draw. Motion is in the room's frame,
+// so turning the wrist after a shot leaves the tumbling case behind.
+export function brassEffects(scene, alloy) {
+  const shape = [
+    [0, -0.017],
+    [0.0069, -0.017],
+    [0.0075, -0.016],
+    [0.0075, -0.014],
+    [0.0061, -0.014],
+    [0.0061, -0.012],
+    [0.0072, -0.011],
+    [0.0064, 0.017],
+    [0.0057, 0.017],
+    [0.0056, 0.007],
+    [0, 0.007],
+  ]
+  const geo = new T.LatheGeometry(
+    shape.map(([x, y]) => new T.Vector2(x, y)),
+    12,
+  )
+  const material = new T.MeshPhongMaterial({
+    color: 0xc79356,
+    specular: 0xf7de94,
+    shininess: 66,
+    emissive: 0x271303,
+    envMap: alloy.environment.value,
+    combine: T.AddOperation,
+    reflectivity: 0.61,
+  })
+  const mesh = new T.InstancedMesh(geo, material, 18),
+    dummy = new T.Object3D()
+  mesh.frustumCulled = false
+  mesh.count = 0
+  scene.add(mesh)
+  const pool = Array.from({ length: mesh.instanceMatrix.count }, () => ({
+    position: V(),
+    speed: V(),
+    age: 3,
+  }))
+  let index = 0,
+    previous = 0
+  return {
+    get count() {
+      return mesh.count
+    },
+    reset() {
+      for (const c of pool) c.age = 3
+      mesh.count = 0
+      previous = 0
+    },
+    eject(root) {
+      const c = pool[index++ % pool.length]
+      root.localToWorld(c.position.set(0.045, 0.037, -0.05))
+      c.speed
+        .set(1.45, 0.91 + Math.random() * 0.51, -0.41 * Math.random())
+        .transformDirection(root.matrixWorld)
+        .multiplyScalar(1.96)
+      c.age = 0
+      c.hit = false
+      c.spin = 26 + 19 * Math.random()
+    },
+    update(t) {
+      const dt = Math.min(0.1, Math.max(0, t - previous))
+      previous = t
+      mesh.count = 0
+      for (const c of pool) {
+        if (c.age >= 1.54) continue
+        c.age += dt
+        c.position.addScaledVector(c.speed, dt)
+        c.position.y -= 4.905 * dt * dt
+        c.speed.y -= 9.81 * dt
+        if (c.position.y < 0.026) {
+          c.hit = true
+          c.position.y = 0.026
+          c.speed.set(c.speed.x * 0.69, -c.speed.y * 0.24, c.speed.z * 0.69)
+        }
+        dummy.position.copy(c.position)
+        dummy.rotation.set(c.hit ? 0 : c.age * c.spin, c.age * 5, c.hit ? H : 0.27 + c.age * 19)
+        dummy.scale.setScalar(1 - T.MathUtils.smoothstep(c.age, 1.23, 1.54))
+        dummy.updateMatrix()
+        mesh.setMatrixAt(mesh.count++, dummy.matrix)
+      }
+      mesh.visible = !!mesh.count
+      if (mesh.count) mesh.instanceMatrix.needsUpdate = true
+    },
   }
 }

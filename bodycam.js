@@ -10,10 +10,13 @@ const vertexShader = `
 const grade = `
  vec3 film(vec3 c){
    float y=dot(c,vec3(.2126,.7152,.0722));
-   c=mix(vec3(y),c,.76);
+   c=mix(vec3(y),c,.806);
    c*=mix(vec3(.88,1.01,1.09),vec3(1.07,1.015,.94),smoothstep(.012,.39,y));
    // Soft shoulder for bare bulbs and reflections. Retain dark blue shadows.
-   c=c*(1.38+.36*c)/(1.+1.12*c+.36*c*c);
+   // A soft toe preserves separation in dark hair and folds, while a
+   // longer highlight shoulder preserves detail under the headlamp.
+   c=c*(1.46+.48*c)/(1.+1.21*c+.48*c*c);
+   c*=mix(.916,1.052,smoothstep(.012,.235,y));
    return max(vec3(.001),c-.0012);
  }
 `
@@ -120,7 +123,11 @@ export function bodyCamera(renderer) {
   #if defined(TONE_MAPPING) && defined(PHONG)
     float sensor=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
     float darkRoom=1.-smoothstep(.02,.51,gl_FragColor.g);
-    gl_FragColor.rgb+=vec3(.004,.0065,.008)*darkRoom+sensor*(.008+.018*darkRoom);
+    // Gentle peripheral light falloff in view space preserves the stereo
+    // projection. The sensor pattern never changes the tracked camera.
+    float offAxis=1.-abs(normalize(vViewPosition).z);
+    gl_FragColor.rgb*=1.-.19*smoothstep(.085,.56,offAxis);
+    gl_FragColor.rgb+=vec3(.004,.0065,.008)*darkRoom+sensor*(.009+.019*darkRoom);
   #endif`
   let last = 0,
     index = 0,
@@ -166,8 +173,8 @@ export function bodyCamera(renderer) {
             s.light === 'off'
               ? 1.53
               : s.blast > 0.12
-                ? 0.84
-                : T.MathUtils.lerp(0.95, 1.58, T.MathUtils.smoothstep(s.meterDistance ?? 6, 0.64, 6.7)),
+                ? 0.71
+                : T.MathUtils.lerp(1.04, 1.64, T.MathUtils.smoothstep(s.meterDistance ?? 6, 0.64, 6.7)),
             4,
             dt,
           )

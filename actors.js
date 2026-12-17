@@ -194,7 +194,15 @@ const crewUV = [
   [177, 475, 788, 331, 933, 1042, 1096, 1246, 303],
   [798, 1104, 788, 949, 978, 1078, 1121, 1247, 301],
 ]
-const features = (patient) => (patient === 2 ? crewUV : patient ? patientsUV : landmarks)
+// The four waterlogged residents use their own measured eye and lip lines.
+const drownedUV = [
+  [210, 432, 219, 321, 357, 455, 484, 615, 262],
+  [834, 1055, 226, 941, 352, 443, 488, 612, 267],
+  [201, 446, 846, 325, 974, 1081, 1116, 1244, 269],
+  [820, 1079, 855, 950, 997, 1101, 1138, 1246, 265],
+]
+const features = (patient) =>
+  patient === 3 ? drownedUV : patient === 2 ? crewUV : patient ? patientsUV : landmarks
 export function skull(id, coarse, patient = false) {
   const g = new Shell()
   const [left, right, eye, cx, nose, lip, teeth, chin, radius] = features(patient)[id]
@@ -279,7 +287,7 @@ export function skull(id, coarse, patient = false) {
         const furrow = bell((ax - 0.013 + 0.18 * (h - 0.055)) / 0.0029, (h - 0.062) / 0.014)
         const tendon = bell((ax - 0.055 - 0.31 * (h + 0.07)) / 0.008, (h + 0.075) / 0.031)
         const crewRelief =
-          patient === 2
+          patient >= 2
             ? 0.0034 * tendon -
               0.0025 * furrow +
               0.0034 * cheek -
@@ -301,7 +309,12 @@ export function skull(id, coarse, patient = false) {
               0.008 * chinPad -
               0.0028 * browFold +
               0.0026 * sin(x * 67 + id) * cheek)
-        const jawWidth = patient ? [1.03, 0.875, 1.12, 0.952][id] : [0.972, 0.91, 1.09, 1.018][id]
+        const jawWidth =
+          patient === 3
+            ? [0.97, 0.91, 1.11, 0.95][id]
+            : patient
+              ? [1.03, 0.875, 1.12, 0.952][id]
+              : [0.972, 0.91, 1.09, 1.018][id]
         const width = 1 + (jawWidth - 1) * (1 - smooth(h, -0.093, 0.012))
         const cant = 0.0043 * sin(id * 3.7 + 2) * bell(x / 0.045, (h + 0.071) / 0.044)
         const scar = bell((x + 0.055 * sin(5 * id + 1) + 0.19 * h) / 0.003, (h + 0.024) / 0.044)
@@ -407,6 +420,31 @@ export function skull(id, coarse, patient = false) {
     }
   }
   const hairStart = g.points.length / 3
+  // Clumped wet fringe: root the locks at different heights underneath
+  // the scalp, then follow its curvature before they touch the forehead.
+  if (patient === 3 && hairy && !coarse) {
+    for (let i = 0; i < 56; i++) {
+      const p = (((i * 1.618) % 1) - 0.5) * 2.4
+      for (let j = 0; j < 10; j++) {
+        const u = j / 9,
+          l = 1.344 - u * (0.927 + 0.41 * sin(5.72 * i))
+        const a = p + 0.085 * sin(i * 1.7 + 3.9 * u) + 0.17 * u
+        const r = 0.0028 * (1 - 0.921 * u) * (0.72 + 0.26 * cos(i * 9))
+        g.ring(
+          3,
+          (_, q) => [
+            0.111 * cos(l) * sin(a) + r * cos(q),
+            0.065 + 0.108 * sin(l),
+            0.128 * cos(l) * cos(a) - 0.004 + r * sin(q),
+            (mid + 92 * sin(a)) / 1254,
+            1 - (top + 19 + 41 * u) / 1254,
+            [0.107, 0.086, 0.072],
+          ],
+          j > 0,
+        )
+      }
+    }
+  }
   // Tapered locks sweep down the back and across the temples.
   if (hairy) {
     // Scalp beneath the loose locks. Lower the hairline at the temples.
@@ -435,7 +473,7 @@ export function skull(id, coarse, patient = false) {
     }
     // Broken locks over the forehead and damp strands stuck to the face.
     if (!coarse)
-      for (let i = 0; i < (long ? 28 : 11); i++) {
+      for (let i = 0; i < (long ? 48 : 19); i++) {
         const side = i % 2 ? 1 : -1
         const tuft = (i % 9) / 9
         const bend = 0.3 + 0.97 * tuft
@@ -443,8 +481,11 @@ export function skull(id, coarse, patient = false) {
         for (let j = 0; j < 9; j++) {
           const t = j / 8
           const a = side * (bend + 0.073 * sin(i * 11 + t * 4) + 0.14 * t)
-          const h = 0.127 - t * len
-          const r = 0.109 - 0.022 * (1 - smooth(t, 0, 0.51)) - 0.015 * smooth(t, 0.73, 1) * tuft
+          const h = (patient === 3 ? 0.147 : 0.127) - t * len
+          const r =
+            0.109 -
+            (patient === 3 ? 0.062 : 0.022) * (1 - smooth(t, 0, 0.43)) -
+            0.015 * smooth(t, 0.73, 1) * tuft
           const w = (0.0011 + 0.0019 * (1 + cos(i * 7))) * (1 - 0.96 * t)
           g.ring(
             3,
@@ -1121,6 +1162,11 @@ function eyeLight(material, id, patient) {
         float wet=exp(-.154*dot(glint,glint))+.2*exp(-.6*abs(orbit.y-10.));
         diffuseColor.rgb*=1.-sclera*(.82*pupil+.76*gaze.z*(1.-pupil));
         totalEmissiveRadiance+=irisTint*glare*slit*(vec3(.056,.079,.076)*iris*(1.-pupil)*(.71+.54*spoke)+vec3(.84,.95,1.)*wet+vec3(.022,.014,.01));
+        // Tear film on the cornea and a narrow reflection of the overhead
+        // tube. Both are view dependent, even with the flashlight off.
+        vec2 catchPos=lid-vec2(1.,-4.1)-normalize(vViewPosition).xy*6.;
+        float tube=exp(-abs(catchPos.y+.235*catchPos.x)*1.32)*(1.-smoothstep(1.,7.,abs(catchPos.x)));
+        totalEmissiveRadiance+=vec3(.22,.28,.31)*tube*openEye*detail;
         totalEmissiveRadiance+=vec3(.062,.041,.034)*waterline*(1.-gaze.z);
       `,
         )
@@ -1128,7 +1174,8 @@ function eyeLight(material, id, patient) {
           '#include <specularmap_fragment>',
           `
         #include <specularmap_fragment>
-        specularStrength*=.26+.53*pore+.66*lip+1.56*sclera+1.32*tear+.36*browOil;
+        float sheen=detail*max(tear,browOil*.8);
+        specularStrength*=.26+sheen+.53*pore+.66*lip+1.56*sclera+1.32*tear+.36*browOil;
       `,
         )
     condensation(shader, 'vMapUv*vec2(74.,95.)', '(1.-sclera)*(.26+.65*browOil+.48*tear)', '0.29')
@@ -1175,8 +1222,20 @@ function glaze(map) {
   return mat
 }
 
-export function infected(scene, faces, tatters, salvage, masks, canvas, patients, nightshift, crew, rescue) {
-  for (const map of [faces, tatters, patients, crew]) {
+export function infected(
+  scene,
+  faces,
+  tatters,
+  salvage,
+  masks,
+  canvas,
+  patients,
+  nightshift,
+  crew,
+  rescue,
+  drowned,
+) {
+  for (const map of [faces, tatters, patients, crew, drowned]) {
     map.colorSpace = T.SRGBColorSpace
     map.anisotropy = 4
   }
@@ -1215,7 +1274,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
     end = new T.Vector3(),
     up = new T.Vector3(0, 1, 0)
   const costumes = [clothes(false), clothes(true)]
-  const heads = [...landmarks, ...patientsUV, ...crewUV].map((_, slot) => [
+  const heads = [...landmarks, ...patientsUV, ...crewUV, ...drownedUV].map((_, slot) => [
     skull(slot % 4, false, slot >> 2),
     skull(slot % 4, true, slot >> 2),
   ])
@@ -1249,6 +1308,13 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
     flash: 0,
     stun: 0,
     attack: 0,
+  }))
+  const drownedInRooms = [1, 2, 0, 3].map((id, i) => ({
+    ...trapped,
+    id: 64 + id,
+    drowned: true,
+    abduction: i,
+    scale: i === 1 ? 1.074 : 1.041,
   }))
   const crewInRooms = [2, 0, 1, 3].map((id, i) => ({
     ...trapped,
@@ -1288,7 +1354,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
   badge.build(regalia)
   function model(slot, worker) {
     const id = slot % 4,
-      portrait = [faces, patients, crew][slot >> 2]
+      portrait = [faces, patients, crew, drowned][slot >> 2]
     const root = group(scene),
       hips = group(root),
       body = group(hips)
@@ -1356,7 +1422,39 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
         for (const extra of s.fright.chorus) if (!extra.hidden && extra.fade < 1) all.push(extra)
     }
     const r = s.roomShock
-    if (r?.index >= 9) {
+    if (r?.index >= 12) {
+      const which = r.index - 12
+      // A curtain snaps open, a body drops through a ceiling grate, or an
+      // apparent retreat at the intake lets the second figure close in.
+      for (const n of which === 2 ? [2, 3] : [which]) {
+        const m = drownedInRooms[n],
+          t = r.age - r.hit - (n === 3 ? 0.39 : 0)
+        const rise =
+          smooth(t, 0, n === 1 ? 0.107 : 0.19) * (1 - smooth(t, n === 2 ? 0.37 : 1.08, n === 2 ? 0.68 : 1.53))
+        if (!rise) continue
+        const dx = eye.x - r.x,
+          dz = eye.z - r.z,
+          dist = Math.hypot(dx, dz)
+        if (dist < 1.06 || dz < 0.41) continue
+        const lunge =
+          smooth(t, [0.127, 0.386, 0.085, 0.137][n], [0.451, 0.726, 0.29, 0.449][n]) *
+          (1 - smooth(t, 0.91, 1.42))
+        const run = min(dist - 1.391, n === 2 ? 0.45 : 3.7) * lunge
+        const stagger = (n === 2 ? 0.71 : n === 3 ? -0.58 : 0) * (1 - lunge)
+        m.x = r.x + (dx / dist) * run + stagger
+        m.z = r.z + (dz / dist) * run
+        m.angle = Math.atan2(eye.x - m.x, eye.z - m.z)
+        m.surge = lunge
+        m.step = t
+        m.reveal = rise
+        m.attack = 1.65 - 0.52 * lunge
+        m.stride = run * 5.35
+        m.moving = sin(lunge * PI)
+        m.pace = m.moving * 2.83
+        all.push(m)
+      }
+    }
+    if (r?.index >= 9 && r.index < 12) {
       const which = r.index - 9
       // The carriage first reveals a passenger retreating into the aisle.
       // The second actor breaks through the steam half a second later.
@@ -1440,24 +1538,33 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
       }
     for (const m of all) {
       if (!active.has(m)) {
-        const id = m.responder
-          ? m.kind === 10
-            ? 0
-            : Math.floor(m.id / 4) % 2
-              ? 3
-              : 0
-          : m.breed
-            ? m.breed === 'Skitter'
-              ? 2
-              : 0
-            : m.boss
-              ? 3
-              : [0, 2, 1, 3][m.id % 4]
+        const id = m.drowned
+          ? m.id % 4
+          : m.responder
+            ? m.kind === 10
+              ? 0
+              : Math.floor(m.id / 4) % 2
+                ? 3
+                : 0
+            : m.breed
+              ? m.breed === 'Skitter'
+                ? 2
+                : 0
+              : m.boss
+                ? 3
+                : [0, 2, 1, 3][m.id % 4]
         const worker =
           m.platform ||
           (!m.clinic && !m.extra && (m.kind === 8 || m.kind === 9 || m.id % 3 === 1 || m.id % 12 === 0))
         const slot =
-          id + (m.responder || worker ? 8 : m.clinic || m.kind >= 6 || Math.floor(m.id / 4) % 2 === 0 ? 4 : 0)
+          id +
+          (m.drowned
+            ? 12
+            : m.responder || worker
+              ? 8
+              : m.clinic || m.kind >= 6 || Math.floor(m.id / 4) % 2 === 0
+                ? 4
+                : 0)
         const actor = pools[slot + (m.responder ? heads.length : 0)].pop() || model(slot, m.responder)
         for (const leg of actor.limbs) {
           leg.plant = null
@@ -1800,7 +1907,46 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
         0.13 + 0.21 * twitch + 0.22 * (1 - reach) + 0.64 * wind + 0.68 * strike + (m.hunt?.coil ?? 0) * 0.62,
       )
 
-      if (m.platform) {
+      if (m.abduction != null) {
+        const t = m.step,
+          q = m.surge,
+          k = m.reveal,
+          drop = m.abduction === 1
+        const impact = drop ? sin(PI * smooth(t, 0.347, 0.659)) : 0
+        const fall = drop ? 2.91 * (1 - smooth(t, 0, 0.415)) : 0
+        root.position.y = fall - (1 - k) * (drop && t < 0.4 ? 0 : 1.91)
+        hips.position.y = 0.94 - 0.41 * impact - 0.026 * q
+        body.rotation.set(
+          0.15 + 0.41 * q + 0.63 * impact,
+          0.27 * sin(12 * t) * q,
+          0.21 * (1 - q) + 0.047 * sin(27 * t),
+        )
+        head.rotation.set(
+          -body.rotation.x + 0.21 * (1 - q),
+          0.28 * cos(t * 10) * (1 - q),
+          0.56 * (1 - q) + 0.079 * sin(21 * t),
+        )
+        if (drop) {
+          // Keep one knee below the hip as the landing turns into a low tackle.
+          hips.position.y -= 0.19 * q
+          body.rotation.x += 0.19 * q
+          body.rotation.z -= 0.24 * q
+          head.rotation.x -= 0.34 * q
+          head.rotation.z += 0.16 * q
+        } else if (m.abduction === 2) {
+          head.rotation.z -= 0.76 * q
+          body.rotation.y += 0.46 * q
+        } else if (m.abduction === 3) {
+          // The second face snaps upright midway through the gate rush.
+          head.rotation.z -= 0.96 * smooth(t, 0.027, 0.219) * (1 - smooth(t, 0.326, 0.53))
+          body.rotation.z += 0.12 * q
+          body.rotation.y += 0.14 * q
+          head.rotation.y -= 0.09 * q
+        }
+        head.morphTargetInfluences[0] = 0.034 + 0.91 * q + 0.038 * sin(21 * t)
+        head.morphTargetInfluences[1] = 0.96 * q
+        eyes.gaze.set(1.7 * sin(t * 21), 1.12 * cos(t * 10), 1 - k)
+      } else if (m.platform) {
         const q = m.surge,
           k = m.reveal
         const retreat = m === crewInRooms[2]
@@ -2058,6 +2204,42 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
               a * (0.07 + 0.12 * m.reveal),
             )
             elbow.rotation.set(-0.21 - 0.08 * m.reveal, 0, 0)
+          } else if (m.abduction != null) {
+            const q = m.surge,
+              hang = m.abduction === 1 ? 1 - smooth(m.step, 0.24, 0.485) : 0
+            const grip = smooth(q, a < 0 ? 0.05 : 0.18, 0.89)
+            const drag = 0.28 * sin(m.step * 9 + a)
+            arm.rotation.set(
+              -0.43 - body.rotation.x - 1.23 * grip - 1.84 * hang + drag,
+              0.21 * a,
+              a * (0.61 - 0.31 * grip),
+            )
+            elbow.rotation.set(
+              -0.8 + 0.71 * grip - 0.31 * hang + 0.07 * cos(17 * m.step),
+              -0.13 * a,
+              a * -0.13,
+            )
+            if (m.abduction === 1) {
+              const h = sin(PI * smooth(m.step, 0.17, 0.64))
+              thigh.rotation.x -= (0.81 + 0.43 * a) * h
+              shin.rotation.x += 1.23 * h
+              thigh.rotation.x -= (0.63 - 0.26 * a) * q
+              shin.rotation.x += 1.08 * q
+              if (a === 1) {
+                arm.rotation.x += 1.24 * q
+                elbow.rotation.x -= 0.39 * q
+              } else arm.rotation.z += 0.18 * q
+            } else if (m.abduction === 3) {
+              // One hand stays on the shutter as the other sweeps across.
+              if (a < 0) {
+                arm.rotation.x += 0.53 * q
+                arm.rotation.z -= 0.27 * q
+                elbow.rotation.x -= 0.27 * q
+              } else {
+                arm.rotation.z += 0.038 * q
+                elbow.rotation.x += 0.18 * q
+              }
+            }
           } else if (m.platform) {
             const q = m.surge,
               brace = m === crewInRooms[2]
@@ -2122,6 +2304,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
       )
       const ceiling = m.breed === 'Skitter'
       skin.color.setHex(ceiling ? 0xc8eadc : m.breed ? 0xf1c3ab : rig.slot >= 4 ? 0xe1edf1 : 0xffffff)
+      if (m.drowned) fabric.color.setHex([0x99b3b5, 0x91aeb8, 0xbb956a, 0x9c9983][id])
       if (m.clinic) fabric.color.setHex(0xadd9cd)
       if (m.breed) fabric.color.setHex(ceiling ? 0xacbfbb : 0xce8861)
       for (const mat of [skin, fabric]) {
@@ -2135,6 +2318,7 @@ export function infected(scene, faces, tatters, salvage, masks, canvas, patients
           else if (m.kind === 2) mat.emissive.setRGB(0.004, 0.011, gleam)
           else mat.emissive.setRGB(gleam, 0.003, 0.001)
         }
+        if (m.abduction != null) mat.emissive.setRGB(0.004, 0.006, 0.007)
         if (m.platform) mat.emissive.addScalar(mat === skin ? 0.004 : 0.001)
         if (m.breed && !fall) {
           const v = (m.hunt?.exposure || 0) * 0.043 + (m.hunt?.coil || 0) * 0.012 + 0.003

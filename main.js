@@ -9,7 +9,7 @@ import { passenger } from './passenger.js'
 import { station } from './station.js'
 import { atlas, texture, V, mesh, group } from './geometry.js'
 import { infected } from './actors.js'
-import { emitter } from './arsenal.js'
+import { emitter, brassEffects } from './arsenal.js'
 import { handling } from './handling.js'
 import * as G from './survival.js'
 
@@ -118,6 +118,8 @@ async function init() {
     platform,
     crew,
     rescue,
+    drowned,
+    flood,
   ] = await Promise.all([
     atlas('derelict'),
     atlas('alloy'),
@@ -139,6 +141,8 @@ async function init() {
     atlas('platform'),
     new T.TextureLoader().loadAsync('./assets/crew.webp'),
     atlas('rescue'),
+    new T.TextureLoader().loadAsync('./assets/drowned.webp'),
+    atlas('flood'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -163,8 +167,9 @@ async function init() {
     t.wrapS = t.wrapT = T.MirroredRepeatWrapping
     t.anisotropy = 8
   }
+  outfit.flood = flood
   outfit.rescue = rescue
-  for (const map of rescue) {
+  for (const map of [...rescue, ...flood]) {
     map.wrapS = map.wrapT = T.MirroredRepeatWrapping
     map.anisotropy = 8
   }
@@ -193,10 +198,23 @@ async function init() {
   probe.update(renderer, scene)
   outfit.environment.value = roomProbe.texture
 
-  crowd = infected(scene, faces, tatters, salvage, masks, patrol[3], patients, nightshift, crew, rescue)
+  crowd = infected(
+    scene,
+    faces,
+    tatters,
+    salvage,
+    masks,
+    patrol[3],
+    patients,
+    nightshift,
+    crew,
+    rescue,
+    drowned,
+  )
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
+  brass = brassEffects(scene, outfit)
   held = handling(scene, device, outfit)
   torch = flashlight(scene, renderer, outfit)
   flash = new T.PointLight(0xffb66a, 0, 3)
@@ -277,7 +295,7 @@ async function init() {
   }
   renderer.setAnimationLoop(frame)
 }
-let particles
+let particles, brass
 function sparks(pos) {
   if (!particles) {
     const geo = new T.BufferGeometry()
@@ -309,6 +327,7 @@ function reset() {
   s.light = session ? 'wrist' : 'head'
   s.jumps = prefs.jumps
   held.reset(s)
+  brass.reset()
   cameraFX.reset()
   yaw = pitch = vx = vz = 0
   trigger = false
@@ -576,6 +595,9 @@ function emit(type, p) {
   if (
     [
       'jolt',
+      'undertowRush',
+      'clothRush',
+      'splashDown',
       'screech',
       'glass',
       'sitUp',
@@ -601,6 +623,7 @@ function emit(type, p) {
   }
   if (type === 'fire') {
     sparks(V(p.x, p.y, p.z))
+    brass.eject(device.root)
   } else if (type === 'pulse') shock.position.set(p.x, 0.54, p.z)
   if (['fire', 'hurt', 'pulse', 'pickup', 'film', 'whistle', 'draw', 'reward', 'claim'].includes(type)) {
     const pad = hands[type === 'pulse' ? 'left' : 'right']?.source.gamepad
@@ -733,6 +756,7 @@ function draw() {
   obj.translateZ(kick * 0.26)
   obj.rotateX(kick * 0.74 - charge * (session ? 0.23 : 0.85))
   device.update(s, recoil, charge)
+  brass.update(s.time)
   held.draw(s, hands, trigger, eye, forward)
   torch(s, hands, held, eye, forward, cam)
   if (session) {
@@ -1050,6 +1074,8 @@ window.render_game_to_text = () =>
           circuits: s.circuits,
           files: s.files,
           passes: s.passes,
+          valves: s.valves,
+          brass: brass?.count,
           visitor: s.visitor,
           train: s.train,
           dread: s.dread,
