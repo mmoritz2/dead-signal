@@ -10,7 +10,7 @@ function wornAlloy(map, alloy, bright = false) {
   const wear = alloy.wear
   if (!wear) return lit(map)
   const mat = lit(map, {
-    bumpMap: alloy.nightshift[3],
+    bumpMap: bright ? alloy.nightshift[3] : alloy.rescue[3],
     bumpScale: bright ? 0.00023 : 0.00041,
     shininess: bright ? 86 : 61,
     specular: bright ? 0x696a67 : 0x464749,
@@ -21,6 +21,7 @@ function wornAlloy(map, alloy, bright = false) {
     shader.uniforms.palms = { value: alloy.palms }
     shader.uniforms.scratches = { value: wear }
     shader.uniforms.patina = { value: alloy.nightshift[3] }
+    shader.uniforms.oxide = { value: alloy.rescue[3] }
     shader.uniforms.polish = { value: bright ? 0.64 : 0.46 }
     shader.vertexShader =
       'varying vec3 propBevel,propWorld;\n' +
@@ -33,7 +34,7 @@ function wornAlloy(map, alloy, bright = false) {
     `,
       )
     shader.fragmentShader =
-      'varying vec3 propBevel,propWorld; uniform samplerCube roomProbe;uniform vec3 palms[2];uniform sampler2D scratches,patina;uniform float polish;\n' +
+      'varying vec3 propBevel,propWorld; uniform samplerCube roomProbe;uniform vec3 palms[2];uniform sampler2D scratches,patina,oxide;uniform float polish;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -59,6 +60,14 @@ function wornAlloy(map, alloy, bright = false) {
       float chip=smoothstep(.053,.2,nickLine)*(.22+.78*edge);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.164,.14),chip);
       diffuseColor.rgb*=.84+.27*smoothstep(.019,.19,wornTex.g);
+      // Flaking graphite paint sits above bright brushed alloy. Keep the
+      // transition in object UVs as the slide travels under the light.
+      vec3 carbon=texture2D(oxide,vMapUv*vec2(.71,.82)+vec2(.21,.08)).rgb;
+      float raw=smoothstep(.078,.29,carbon.g+.043*edge);
+      float flecks=smoothstep(.021,.17,carbon.g);
+      diffuseColor.rgb=mix(diffuseColor.rgb*(.77+.39*flecks)+carbon*.33,
+                    carbon*vec3(.74,.73,.71)+vec3(.101,.091,.076),raw*.67);
+      scuff=clamp(scuff*.81+raw*.59+flecks*edge*.38,0.,1.);
       float oil=clamp(.27+1.42*diffuseColor.g+brushing*.36,0.,1.);
     `,
         )
@@ -98,7 +107,7 @@ function wornAlloy(map, alloy, bright = false) {
       float arc=length(whorl+vec2(.09*sin(whorl.y*6.),.03*sin(whorl.x*7.)));
       float ridges=.5+.5*sin(arc*237.);
       float prints=(1.-smoothstep(.05,.56,arc))*(.56+.44*ridges)*(1.-smoothstep(.008,.034,fwidth(arc)));
-      float film=(.21+.39*oil+.46*scuff+.35*grazing)*(1.-.34*prints);
+      float film=(.17+.39*oil+.46*scuff+.35*grazing)*(.71+.46*flecks)*(1.-.34*prints);
       steelRoom*=1.-.4*prints;
       outgoingLight+=(steelRoom*(.17+.66*scuff+.67*grazing)+min(liveReflection,vec3(.21))*film)*polish;
       // Wear scatters the long fluorescent reflection into shorter streaks.
@@ -195,8 +204,35 @@ export function magazine(parent, alloy) {
     panel(steel, 0x53595d, 0, 0, 0, 0.039, 0.15, 0.062, 0.005)
     panel(steel, 0x909596, 0, 0.068, 0, 0.041, 0.017, 0.063, 0.003)
     panel(rubber, 0x626263, 0, -0.075, 0, 0.048, 0.014, 0.069, 0.004)
-    panel(steel, 0xada075, 0, -0.052, 0, 0.042, 0.018, 0.065, 0.0015, -0.045)
-    panel(steel, 0x958762, 0, -0.062, 0, 0.0425, 0.005, 0.066, 0.001, -0.045)
+    // A torn canvas inventory band with frayed edges. The tag stays on the
+    // same model through the belt, insertion and drop animations.
+    const cloth = lit(alloy.rescue[2], {
+      bumpMap: alloy.field[0],
+      bumpScale: 0.0014,
+      shininess: 7,
+      specular: 0x14100c,
+    })
+    panel(cloth, 0xffe7bb, 0, -0.052, 0, 0.045, 0.019, 0.066, 0.002, -0.059)
+    panel(cloth, 0xc7b697, 0, -0.061, 0, 0.0458, 0.007, 0.067, 0.0015, 0.047)
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++)
+        b.box(cloth, 0xf4c98b, 0.0226 * side, -0.051, 0.004 + i * 0.005, 0.001, 0.011, 0.0028, 0, 0, 0, 0.28)
+      for (let i = 0; i < 10; i++)
+        b.box(
+          cloth,
+          0xcfb68a,
+          0.022 * side,
+          -0.043,
+          -0.024 + i * 0.005,
+          0.001,
+          0.003 + 0.0016 * Math.sin(i * 5),
+          0.0014,
+          0,
+          0,
+          0,
+          -0.3,
+        )
+    }
     for (const side of [-1, 1]) {
       for (const z of [-0.016, 0, 0.016]) {
         panel(steel, 0x777d7e, 0.019 * side, 0.005, z, 0.006, 0.091, 0.008, 0.003)
@@ -288,6 +324,25 @@ function build(alloy, id) {
     const label = mesh(upper, new T.PlaneGeometry(0.084, 0.025), stamp, (w + 0.0034) * a, 0.017, -0.059)
     label.rotation.y = a * H
   }
+  if (compact) {
+    // A low, milled top with a dark ribbed inset and a few burnished edges.
+    panel(blue, 0x302e2a, 0, 0.063, -0.044, 0.039, 0.004, 0.149, 0.0018)
+    for (let i = -4; i <= 4; i++) b.box(blue, 0x827d70, i * 0.00375, 0.065, -0.044, 0.00145, 0.0012, 0.14)
+    panel(blue, coal, 0, 0.062, 0.041, 0.041, 0.006, 0.018, 0.002)
+    panel(steel, 0x8d8172, 0, 0.065, 0.041, 0.029, 0.002, 0.011, 0.001)
+  }
+  for (const a of [-1, 1]) {
+    // Rolled lips along the rear housing and stepped, countersunk trim.
+    panel(blue, 0x2e302f, a * 0.019, 0.074, 0.093, 0.019, 0.016, 0.003, 0.0014)
+    tube(blue, 0x141514, a * 0.017, 0.073, 0.095, 0.005, 0.002, 16)
+    tube(steel, 0xd2b573, a * 0.017, 0.073, 0.0965, 0.0025, 0.0016, 14)
+    for (let k = 0; k < 5; k++)
+      b.box(blue, coal, a * 0.0301, 0.07, 0.061 + 0.005 * k, 0.0023, 0.016, 0.0018, 0, 0, 0, 0.16)
+    panel(blue, 0x2d3131, a * (w + 0.002), 0.002, 0.064, 0.007, 0.013, 0.065, 0.003)
+    panel(steel, 0x858480, a * (w + 0.005), 0.002, 0.064, 0.002, 0.007, 0.054, 0.0009)
+    for (let k = 0; k < 7; k++)
+      b.box(blue, coal, a * (w + 0.006), 0.002, 0.049 + 0.005 * k, 0.001, 0.008, 0.002, 0, 0, 0, -0.32)
+  }
   if (!compact && !twin) {
     for (let i = 0; i < 13; i++) {
       const z = 0.035 - i * 0.015
@@ -309,6 +364,40 @@ function build(alloy, id) {
       panel(blue, 0x777d81, a * 0.032, 0.091, z, 0.012, 0.052, 0.035, 0.004, 0, a * 0.095)
     panel(blue, 0x777d81, 0, 0.116, z, 0.071, 0.012, 0.035)
     panel(blue, coal, 0, 0.073, z, 0.078, 0.014, 0.056)
+    for (const a of [-1, 1]) {
+      tube(steel, worn, a * 0.029, 0.114, z + 0.018, 0.0027, 0.002, 14)
+      tube(blue, coal, a * 0.029, 0.114, z + 0.019, 0.0016, 0.002, 6)
+      panel(blue, 0x302e29, a * 0.026, 0.094, z, 0.005, 0.034, 0.015, 0.002, 0, a * 0.092)
+      pin(a * 0.038, 0.084, z, 0.006)
+    }
+    // Curved coated glass. The two eyes each see the reflected station
+    // at their own angle through a faintly discolored edge.
+    const pane = new T.PlaneGeometry(0.052, 0.032, 14, 7)
+    const pos = pane.attributes.position
+    const color = []
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) / 0.026,
+        y = pos.getY(i) / 0.016
+      pos.setZ(i, 0.0042 * x * x + 0.0016 * y * y)
+      const rim = Math.max(x * x, y * y)
+      color.push(0.13 + 0.37 * rim, 0.34 + 0.18 * rim, 0.48 - 0.28 * rim)
+    }
+    pane.setAttribute('color', new T.Float32BufferAttribute(color, 3))
+    pane.computeVertexNormals()
+    const glass = new T.MeshPhongMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.29,
+      depthWrite: false,
+      shininess: 103,
+      specular: 0xb9e6ff,
+      side: T.DoubleSide,
+      envMap: alloy.environment.value,
+      combine: T.AddOperation,
+      reflectivity: 0.81,
+    })
+    glass.forceSinglePass = true
+    mesh(upper, pane, glass, 0, 0.095, z)
   }
   // Ashford's lost-property collection. Each silhouette carries an object
   // from the station: the clock, switchboard, brass bells or ticket counter.
@@ -542,7 +631,32 @@ export function emitter(parent, maps, alloy, held = true) {
         }),
       )
     : null
-  if (flare) root.add(flare)
+  const vapor = held
+    ? new T.Sprite(
+        new T.SpriteMaterial({
+          transparent: true,
+          depthWrite: false,
+          color: 0xc1c6c4,
+          map: texture(128, 128, (c) => {
+            for (let i = 0; i < 26; i++) {
+              const u = i / 25,
+                x = 64 + Math.sin(u * 8) * u * 14,
+                y = 108 - u * 81,
+                r = 9 + 21 * u
+              const puff = c.createRadialGradient(x, y, 0, x, y, r)
+              puff.addColorStop(0, 'rgba(255,255,255,.22)')
+              puff.addColorStop(1, 'rgba(190,198,202,0)')
+              c.fillStyle = puff
+              c.fillRect(0, 0, 128, 128)
+            }
+          }),
+        }),
+      )
+    : null
+  if (flare) {
+    vapor.visible = false
+    root.add(flare, vapor)
+  }
   function configure(id) {
     if (active === id) return
     active = id
@@ -563,12 +677,23 @@ export function emitter(parent, maps, alloy, held = true) {
     flare.position.set(0, 0.015, -designs[active][0] - 0.061)
     flare.material.opacity = Math.min(1, recoil * 8)
     flare.scale.setScalar(recoil * 1.68)
+    const age = 1 - s.blast / 0.205
+    vapor.visible = age > 0.11 && age < 1
+    if (vapor.visible) {
+      vapor.position.copy(flare.position)
+      vapor.position.y += 0.012 + 0.078 * age * age
+      vapor.position.z -= 0.16 * age
+      vapor.scale.set(0.061 + 0.13 * age, 0.09 + 0.16 * age, 1)
+      vapor.material.rotation = -0.25 + 0.48 * age
+      vapor.material.opacity = 0.32 * Math.sin(Math.PI * age)
+    }
   }
   function stow(hide) {
     model.visible = !hide
     if (hide) {
       installed.visible = false
       flare.visible = false
+      vapor.visible = false
     }
   }
   configure('arc')

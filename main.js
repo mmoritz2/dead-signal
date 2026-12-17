@@ -117,6 +117,7 @@ async function init() {
     nightshift,
     platform,
     crew,
+    rescue,
   ] = await Promise.all([
     atlas('derelict'),
     atlas('alloy'),
@@ -137,6 +138,7 @@ async function init() {
     atlas('nightshift'),
     atlas('platform'),
     new T.TextureLoader().loadAsync('./assets/crew.webp'),
+    atlas('rescue'),
     document.fonts.load('24px Anton'),
   ])
   renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -160,6 +162,11 @@ async function init() {
   for (const t of nightshift) {
     t.wrapS = t.wrapT = T.MirroredRepeatWrapping
     t.anisotropy = 8
+  }
+  outfit.rescue = rescue
+  for (const map of rescue) {
+    map.wrapS = map.wrapT = T.MirroredRepeatWrapping
+    map.anisotropy = 8
   }
   outfit.nightshift = nightshift
   outfit.platform = platform
@@ -186,7 +193,7 @@ async function init() {
   probe.update(renderer, scene)
   outfit.environment.value = roomProbe.texture
 
-  crowd = infected(scene, faces, tatters, salvage, masks, patrol[3], patients, nightshift, crew)
+  crowd = infected(scene, faces, tatters, salvage, masks, patrol[3], patients, nightshift, crew, rescue)
   actionFX = encounters(scene)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
@@ -750,7 +757,14 @@ function draw() {
       m.z - 0.48 * m.fz + rim * m.fx,
     )
     flash.color.setHex(m.kind === 2 ? 0x8bbaff : m.kind === 1 ? 0xff542e : 0xffad67)
-    if (m.kind >= 8) {
+    if (m.kind >= 10) {
+      const call = m.kind === 10
+      const decay = 1 - (m.fade || 0)
+      const peak = Math.exp(-((m.charge - 0.358) ** 2) * 39)
+      flash.position.y = call ? 1.92 - 0.43 * m.unfold : 0.47 + 1.17 * m.pivotUp
+      flash.color.setHex(call ? (m.phase === 'rush' ? 0xff9253 : 0xd2f6ff) : 0xb8c8ea)
+      flash.intensity = (0.22 + 0.69 * m.reveal + 1.28 * peak) * decay
+    } else if (m.kind >= 8) {
       flash.position.y = eye.y - 0.24 - 0.37 * (1 - m.unfold)
       flash.color.setHex(m.kind === 8 ? 0xccdfed : 0xff934d)
       const hit = m.cue == null ? 0 : Math.exp(-((m.age - m.cue - (m.kind === 8 ? 0.93 : 0.75)) ** 2) * 46)

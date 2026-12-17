@@ -378,7 +378,17 @@ export function handling(scene, device, alloy) {
       (gripping && s.roll.side === 'left') || carrying || mode === 'removing'
         ? 0.95
         : Math.max(blend, grip * 0.88)
-    left.animate(dt, curl, Math.max(curl, pull), hands.left.source.gamepad?.buttons[4]?.touched ? 1 : 0)
+    const flinch =
+      s.fright?.burst && s.fright.kind >= 10 && mode === 'free' && !gripping && !curl
+        ? Math.exp(-((s.fright.charge - 0.414) ** 2) * 71)
+        : 0
+    left.animate(
+      dt,
+      curl,
+      Math.max(curl, pull),
+      hands.left.source.gamepad?.buttons[4]?.touched ? 1 : 0,
+      flinch,
+    )
     spare.position.copy(carrying ? lp : belt)
     spare.quaternion.copy(carrying ? handQ : holder.quaternion)
     if (mode === 'removing') {

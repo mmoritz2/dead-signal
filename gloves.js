@@ -185,7 +185,7 @@ export function glove(parent, alloy, left = false) {
     joints = [],
     weights = []
   // Continuous leather surfaces blend into the next joint at the knuckle.
-  function ring(n, connect, x, y, z, rx, ry, v, tint, first = 0, second = 0, weight = 0) {
+  function ring(n, connect, x, y, z, rx, ry, v, tint, first = 0, second = 0, weight = 0, armor = false) {
     for (let i = 0; i <= n; i++) {
       const a = (i * 2 * Math.PI) / n,
         k = positions.length / 3
@@ -209,7 +209,7 @@ export function glove(parent, alloy, left = false) {
         z,
       )
       uv.push(i / n, v)
-      segments.push(digit ? 1 : 0)
+      segments.push(armor ? 2 : digit ? 1 : 0)
       const fold = digit && (weight > 0.17 || weight === 0.15)
       const tone = tint * (piping ? 1.02 : digit && i < 6 ? 0.35 : 0.66) * (fold ? 0.69 : 1)
       colors.push(tone, tone * 0.97, tone * 0.92)
@@ -297,6 +297,41 @@ export function glove(parent, alloy, left = false) {
       }
       offset += lengths[k]
     }
+    // Bridge the back of each phalanx with a separate low rubber pad.
+    // Build them after the continuous skin so no triangle spans the gap.
+    // A narrow accordion valley separates the two raised ribs on each bone.
+    for (let k = 0; k < 2; k++) {
+      const start = k ? lengths[0] : 0
+      const r = width * (1 - k * 0.087)
+      const index = bones.length - 3 + k
+      for (const [t, rad] of [
+        [0.13, 0.02],
+        [0.2, 0.79],
+        [0.25, 1],
+        [0.43, 1],
+        [0.48, 0.62],
+        [0.54, 1],
+        [0.72, 1],
+        [0.78, 0.71],
+        [0.82, 0.01],
+      ]) {
+        ring(
+          12,
+          t > 0.13,
+          x + r * 0.945,
+          y,
+          z - start - lengths[k] * t,
+          0.00325 * rad,
+          0.752 * r * rad,
+          (k + t) * 0.55,
+          0.97,
+          index,
+          0,
+          0,
+          true,
+        )
+      }
+    }
     digits.push(chain)
   }
   // Each leather gusset bridges two finger roots with independent weights.
@@ -361,23 +396,26 @@ export function glove(parent, alloy, left = false) {
   panels.onBeforeCompile = (shader) => {
     shader.uniforms.gloveProbe = alloy.environment
     shader.uniforms.tension = tension
+    shader.uniforms.hideGrain = { value: alloy.rescue[2] }
     shader.uniforms.webbing = { value: meshTex }
     shader.vertexShader =
-      'attribute float segment; varying float digit;\n' +
+      'attribute float segment; varying float section;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
-      digit=segment;
+      section=segment;
     `,
       )
     shader.fragmentShader =
-      'uniform samplerCube gloveProbe; varying float digit; uniform float tension; uniform sampler2D webbing;\n' +
+      'uniform samplerCube gloveProbe; varying float section; uniform float tension; uniform sampler2D webbing,hideGrain;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
           `
       #include <map_fragment>
+      float digit=min(1.,section);
+      float guard=step(1.5,section);
       vec2 q=vMapUv;
       float u=abs(q.x-.75)*3.8;
       // Double-stitched suede across the heel of the palm and fingertips.
@@ -440,7 +478,22 @@ export function glove(parent, alloy, left = false) {
       diffuseColor.rgb*=1.-.38*emboss-.27*polishLine;
       diffuseColor.rgb+=vec3(.052,.038,.022)*rim*scuffed;
       diffuseColor.rgb*=.75+.34*dirt;
-      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.123,.138,.155);
+      // Oiled suede warms at the high points and darkens along the seams.
+      vec2 grainPos=q*mix(vec2(1.25,.83),vec2(.41,.46),digit);
+      vec3 nap=texture2D(hideGrain,grainPos).rgb;
+      float napHeight=smoothstep(.014,.18,nap.g);
+      float contact=clamp(.37*distal+.63*inside+.42*pad,0.,1.);
+      float wornPatch=contact*(.57+.34*pad)*(1.-rim*.76)*(1.-jointZone*.47);
+      vec3 hidePanel=nap*vec3(.93,.89,.81)+vec3(.013,.01,.009);
+      hidePanel*=.72+.62*napHeight+.26*tension*compression;
+      diffuseColor.rgb=mix(diffuseColor.rgb,hidePanel,wornPatch*.81);
+      diffuseColor.rgb*=1.-.48*seam-.35*rim;
+      diffuseColor.rgb+=vec3(.169,.118,.065)*seam*stitch*(.74+.26*napHeight);
+      vec3 guardRubber=vec3(.013,.015,.015)+.15*textile+.083*nap;
+      float piping=1.-smoothstep(.005,.03+aa,abs(line-.14));
+      guardRubber+=vec3(.074,.061,.039)*piping;
+      diffuseColor.rgb=mix(diffuseColor.rgb,guardRubber*(.84+.42*ridge),guard);
+      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.137,.139,.145);
     `,
         )
         .replace(
@@ -454,6 +507,7 @@ export function glove(parent, alloy, left = false) {
       outgoingLight+=vec3(.039,.034,.027)*wearMask*softbox;
       outgoingLight+=vec3(.016,.02,.021)*softbox*reinforcement*(.28+scuffed);
       float fuzz=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);
+      outgoingLight+=vec3(.066,.041,.022)*fuzz*wornPatch*(.46+napHeight)*(1.-guard);
       outgoingLight+=vec3(.016,.022,.026)*fuzz*(.32+val+pad*.28)*(.7+.44*normal.y);
       #include <opaque_fragment>
     `,
@@ -646,7 +700,7 @@ export function glove(parent, alloy, left = false) {
   const tips = curls.slice()
   let time = 0
 
-  function animate(dt, grasp, trigger, thumbTouch) {
+  function animate(dt, grasp, trigger, thumbTouch, flinch = 0) {
     time += dt
     tension.value = (curls[1] + curls[2] + curls[3]) / 3
     for (let j = 0; j < 5; j++) {
@@ -655,7 +709,13 @@ export function glove(parent, alloy, left = false) {
       const idle = left
         ? (1 - requested) * (0.022 * Math.sin(time * 2.5 + j * 0.81) + 0.012 * Math.sin(time * 3.2 - j))
         : 0
-      const goal = 0.127 + requested * 0.873 + idle + (j < 4 ? j * 0.057 * (1 - requested) : 0)
+      // On a sudden noise the free fingers contract in sequence. Controller
+      // inputs override the reflex and the tracked wrist stays exactly put.
+      const reflex = flinch * (j === 0 ? 0.17 : j === 4 ? 0.22 : 0.24 + 0.056 * j) * (1 - requested)
+      const goal = Math.min(
+        1,
+        0.127 + requested * 0.873 + reflex + idle + (j < 4 ? j * 0.057 * (1 - requested) : 0),
+      )
       curls[j] = T.MathUtils.damp(curls[j], goal, j === 0 ? 37 : 25 - j * 1.8, dt)
       const f = curls[j]
       tips[j] = T.MathUtils.damp(tips[j], f, f > tips[j] ? 32 - j * 2 : 24, dt)
@@ -665,11 +725,13 @@ export function glove(parent, alloy, left = false) {
         middle.rotation.set(0.21 - 0.4 * f, -0.28 - 0.55 * f, 0)
         end.rotation.set(-0.06 - 0.27 * f, -0.1 - 0.47 * f, 0)
       } else {
-        const spread = (1.37 - j) * 0.105 * (1 - f)
+        const spread = (1.37 - j) * (0.105 + 0.023 * Math.sin(time * 2.12 + j * 0.51)) * (1 - f)
+        // The middle joint begins closing before the tip catches up.
+        const lag = f - endFlex
         // The two smaller fingers rotate inward as the palm cups.
         base.rotation.set(spread - 0.032 * j * f, 0.04 + f * (0.79 + j * 0.042), -0.046 * j * f)
         base.position.x = 0.034 - (j === 3 ? 0.004 : 0) - 0.00113 * j * f
-        middle.rotation.y = 0.102 + (1.09 - 0.026 * j) * f
+        middle.rotation.y = 0.102 + (1.09 - 0.026 * j) * f + 0.23 * lag
         end.rotation.y = 0.085 + 0.83 * endFlex * endFlex
       }
     }

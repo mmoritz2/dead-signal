@@ -1,3 +1,4 @@
+import { contact, advanceImpact, steer, distress } from './response.js'
 import { subNames, subIndex, subWalls, subProps, subIncidents, passes, subArrivals } from './platform-plan.js'
 import {
   clinicNames,
@@ -570,6 +571,8 @@ function spawn(s, ambush) {
     attachHunter(s, hunter, room(s.p), ceiling)
   }
   if (!ambush && !hunter.hunt && !heavy && (i === 0 || i % 3 === 2)) hunter.mask = (Math.floor(i / 3) + 1) % 4
+  hunter.responder =
+    !ambush && !hunter.hunt && !boss && (hunter.mask == null || i === 0) && (i % 4 === 0 || heavy)
   if (!ambush) s.pending--
   s.route = 0
   if (boss) {
@@ -926,6 +929,7 @@ function damage(s, m, value) {
       s.drops.push({ x: m.x, z: m.z, left: 16, type })
     }
     s.mobs.splice(s.mobs.indexOf(m), 1)
+    if (m.reaction) m.collapse = clamp(m.reaction.twist * 1.14, -0.93, 0.93)
     m.down = 0
     s.dead.push(m)
     s.emit('kill', m)
@@ -1053,6 +1057,7 @@ export function shoot(s, o, d) {
   if (target) {
     const k = (s.boost ? 2 : 1) * (s.gun === 'domino' ? 1 + Math.min(5, s.chain) * 0.24 : 1)
     const shatter = s.gun === 'rime' && target.ice > 0
+    contact(target, o, d, length, critical)
     damage(s, target, k * (critical ? spec.bonus : spec.dmg) * (shatter ? 3 : 1))
     if (spec.perk) relicHit(s, target, k)
     if (s.gun === 'rime') {
@@ -1748,8 +1753,12 @@ function tickFright(s, dt) {
     const sequence = s.frightCount % 12
     let kind
     if (s.narrowLane) kind = 6
-    else if (witnessDue) kind = s.frightCount === 0 && s.random() < 0.5 ? (side === 1 ? 8 : 9) : 5
-    else if (sequence === 3 || sequence === 10) kind = 8
+    else if (sequence === 4 || sequence === 11) kind = 10
+    else if (sequence === 7 || sequence === 10) kind = 11
+    else if (witnessDue) {
+      const pick = s.frightCount === 0 ? s.random() : 1
+      kind = pick < 0.34 ? (side === 1 ? 10 : 11) : pick < 0.57 ? (side === 1 ? 8 : 9) : 5
+    } else if (sequence === 3) kind = 8
     else if (sequence === 5 || sequence === 9) kind = 9
     else if (sequence === 1 || sequence === 6) kind = 6
     else if (sequence === 2) kind = 7
@@ -1848,7 +1857,9 @@ function tickFright(s, dt) {
       }
       if (kind >= 8) {
         Object.assign(s.fright, {
-          id: kind === 8 ? 2 : 0,
+          id: kind === 8 ? 2 : kind === 11 ? 3 : 0,
+          responder: kind === 10,
+          pivotUp: 0,
           phase: 'listen',
           age: -0.19,
           moving: 0,
@@ -1858,7 +1869,7 @@ function tickFright(s, dt) {
           unfold: 0,
           chorus,
         })
-        s.emit(kind === 8 ? 'mourn' : 'echoStep', s.fright)
+        s.emit(kind === 10 ? 'distress' : kind === 11 ? 'rasp' : kind === 8 ? 'mourn' : 'echoStep', s.fright)
       } else if (kind >= 6) {
         Object.assign(s.fright, {
           id: kind === 6 ? 0 : 2,
@@ -1894,6 +1905,7 @@ function tickFright(s, dt) {
   const m = s.fright
   m.age += dt
   if (m.age < 0) return
+  if (m.kind >= 10) return distress(s, m, dt, clear, beamVisible, stepLength(m))
   if (m.kind >= 8) return nightFright(s, m, dt)
   if (m.kind >= 6) return specialFright(s, m)
   if (m.kind === 5) return witness(s, m, dt)
@@ -1972,6 +1984,7 @@ export function tick(s, dt) {
     }
   }
   for (const m of s.dead) {
+    advanceImpact(m, dt)
     fallHunter(m, dt)
     m.down += dt
     m.flash = Math.max(0, m.flash - dt)
@@ -2001,6 +2014,7 @@ export function tick(s, dt) {
     s.route = 0.19
   }
   for (const m of s.mobs) {
+    advanceImpact(m, dt)
     m.stun = Math.max(0, m.stun - dt)
     if (m.ice) m.ice = Math.max(0, m.ice - dt)
     m.flash = Math.max(0, m.flash - dt)
@@ -2030,6 +2044,9 @@ export function tick(s, dt) {
     m.angle += clamp(turn * (1 - Math.exp(-dt * 11)), -dt * 6, dt * 6)
     // A masked walker stops short when it sees you. Backing away or breaking
     // line of sight cancels the rush. The normal attack wind-up still applies.
+    const sight = Math.atan2(s.p.x - m.x, s.p.z - m.z) - m.angle
+    const tracking = range < 5 && clear(s, m, s.p, 0.06) ? Math.atan2(Math.sin(sight), Math.cos(sight)) : turn
+    const pivotSpeed = steer(m, dt, tracking)
     let pursuit = 1
     if (m.mask != null && s.jumps && !s.roll && !s.roomShock && !s.fright) {
       if (m.unmasked != null) {
@@ -2053,6 +2070,7 @@ export function tick(s, dt) {
     if (range < 1.22 && clear(s, m, s.p, 0)) {
       if (!m.attack) {
         m.attack = 1.65
+        m.swing = (m.swing ?? 0) + 1
         s.emit('snarl', m)
       }
       if (m.attack <= 1.08 && m.attack + dt > 1.08) {
@@ -2064,7 +2082,10 @@ export function tick(s, dt) {
       const limp = m.heavy ? 0.105 : m.fast ? 0.06 : 0.16 + 0.04 * (m.id % 3)
       const transfer = 1 - limp * Math.sin(m.stride + m.id * 0.8) + 0.065 * Math.cos(2 * m.stride)
       const regain = 1 - 0.46 * (m.balance?.knee || 0) + 0.57 * (m.balance?.catchUp || 0)
-      const step = Math.min(distance, m.speed * dt * (closing ? 1.65 : pursuit) * transfer * regain)
+      const step = Math.min(
+        distance,
+        m.speed * dt * (closing ? 1.65 : pursuit) * transfer * regain * pivotSpeed,
+      )
       move(s, m, Math.sin(heading) * step, Math.cos(heading) * step, 0.3)
     }
     for (const n of [...s.mobs, s.p])
