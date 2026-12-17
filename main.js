@@ -1,3 +1,5 @@
+import { ticketPanel } from './tickets.js'
+import { grid } from './grid.js'
 import { bodyCamera } from './bodycam.js'
 import { flashlight } from './flashlight.js'
 import { encounters } from './encounters.js'
@@ -20,6 +22,8 @@ const canvas = $('world'),
 rig.add(cam)
 let stalker,
   actionFX,
+  arcGrid,
+  showTickets,
   renderer,
   cameraFX,
   s,
@@ -212,6 +216,8 @@ async function init() {
     drowned,
   )
   actionFX = encounters(scene)
+  arcGrid = grid(scene, outfit.wear)
+  showTickets = ticketPanel(scene, $('hud'), pick)
   stalker = passenger(scene, velvet[0])
   device = emitter(scene, mats, outfit)
   brass = brassEffects(scene, outfit)
@@ -264,6 +270,11 @@ async function init() {
         return
       }
       if (s.roll?.phase === 'held') return
+      if (picking()) {
+        // Ignore rapid follow-up shots while the new tickets appear.
+        if (s.rest <= 9.45) pick(e.data.handedness === 'left' ? 0 : 1)
+        return
+      }
       if (e.data.handedness === 'left') G.pulse(s)
       else {
         trigger = true
@@ -321,6 +332,14 @@ function sparks(pos) {
 }
 let building
 const ready = () => (building ??= init())
+function picking() {
+  return playing() && !!s.choice && !s.mobs.length && s.roll?.phase !== 'held'
+}
+function pick(i) {
+  if (!picking() || !G.redeem(s, i)) return
+  trigger = false
+  if (session) hands[i ? 'right' : 'left']?.source.gamepad?.hapticActuators?.[0]?.pulse(0.31, 75)
+}
 function reset() {
   s = G.create(emit)
   s.manualMagazines = !!session
@@ -471,6 +490,7 @@ function status() {
       ' &nbsp; / &nbsp; ' +
       s.bosses +
       ' bosses</p>' +
+      (s.perks.length ? '<p>Perks   •   ' + s.perks.map((k) => G.tickets[k].name).join(' / ') + '</p>' : '') +
       (s.mode === 'paused'
         ? '<p>Move with WASD. Left-click to fire. Drag with either mouse button to look. L toggles your flashlight. C switches the body camera. Q turns 180°. E interacts. R reloads. Space triggers a shockwave.</p>'
         : ''),
@@ -500,6 +520,7 @@ addEventListener('keydown', (e) => {
     prefs.bodycam = !prefs.bodycam
     save()
   }
+  if (e.code === 'Digit1' || e.code === 'Digit2') pick(e.code === 'Digit2' ? 1 : 0)
   if (e.code === 'Enter') G.rush(s)
   if (e.code === 'KeyX') G.swap(s)
   if (e.code === 'KeyQ') {
@@ -594,6 +615,7 @@ function emit(type, p) {
   )
   if (
     [
+      'discharge',
       'jolt',
       'undertowRush',
       'clothRush',
@@ -625,6 +647,7 @@ function emit(type, p) {
     sparks(V(p.x, p.y, p.z))
     brass.eject(device.root)
   } else if (type === 'pulse') shock.position.set(p.x, 0.54, p.z)
+  else if (type === 'clear') trigger = false
   if (['fire', 'hurt', 'pulse', 'pickup', 'film', 'whistle', 'draw', 'reward', 'claim'].includes(type)) {
     const pad = hands[type === 'pulse' ? 'left' : 'right']?.source.gamepad
     pad?.hapticActuators?.[0]?.pulse(
@@ -731,6 +754,7 @@ function draw() {
   crowd(s, eye)
   stalker(s, eye)
   actionFX(s, eye)
+  arcGrid(s, eye)
   const obj = device.root
   obj.position.copy(origin)
   obj.visible = !session || !!hands.right?.hand.visible
@@ -766,7 +790,13 @@ function draw() {
   }
   flash.position.copy(obj.localToWorld(device.tip()))
   flash.intensity = recoil * 6
-  if (s.visitor && !recoil) {
+  const zap = s.zaps.at(-1)
+  if (zap && zap.kind !== 'rebound' && zap.age < 0.4 && !s.fright && !s.visitor && recoil < 0.07) {
+    flash.position.copy(zap.o)
+    flash.position.y += 0.3
+    flash.color.setHex(zap.kind === 'discharge' ? 0x87e6ff : 0xff7833)
+    flash.intensity = 4.5 * (1 - zap.age / 0.4) ** 2
+  } else if (s.visitor && !recoil) {
     const h = s.visitor,
       angle = Math.atan2(s.p.x - h.x, s.p.z - h.z) + 1.09 * h.side
     flash.position.set(h.x + Math.sin(angle) * 0.83, eye.y + 0.25, h.z + Math.cos(angle) * 0.83)
@@ -823,6 +853,8 @@ function draw() {
   shock.visible = s.pulseFx > 0
   shock.scale.setScalar(0.1 + (0.65 - s.pulseFx) * 7.5)
   shock.material.opacity = s.pulseFx * 1.45
+  const choosing = picking() && s.rest <= 9.45
+  showTickets(s, !!session, cam, eye, forward, choosing)
   const boss = s.mobs.find((m) => m.boss)
   const a = G.nearby(s)
   const rush = s.rest ? (session ? 'Y' : 'Enter') + ' • Call early  +' + Math.ceil(s.rest) * 50 : ''
@@ -872,6 +904,14 @@ function draw() {
     overhead && s.time < 16 && !s.roll && !s.timer && !crowded
       ? (overhead.hunt.side ? 'On the wall' : 'On the ceiling') + '  •  Hold the light on it'
       : ''
+  const coilTip =
+    contact.coil == null
+      ? ''
+      : s.timer
+        ? s.msg
+        : s.coilTimers[contact.coil]
+          ? 'Arc trap   •   Charging ' + Math.ceil(s.coilTimers[contact.coil]) + 's'
+          : 'Shoot arc trap   •   ' + G.coilCount(s, contact.coil) + ' in range'
   const msg =
     (s.visitor?.phase === 'cry' ||
       s.roomShock ||
@@ -893,14 +933,21 @@ function draw() {
                   : 'Face the ghost  •  ' + ghostSide) + '   /   +100 scrap'
               : vrHint && (!s.ammo || ['carrying', 'removing', 'seating'].includes(held.mode))
                 ? vrHint
-                : tip
-                  ? tip
+                : coilTip || tip
+                  ? coilTip || tip
                   : s.timer
                     ? s.msg
-                    : a && (!G.boxes[a.key] || s.time >= 5 || s.draws)
+                    : a && (!G.boxes[a.key] || s.time >= 7.5 || s.draws)
                       ? (a.lock ? '' : session ? 'RIGHT GRIP  ·  ' : '[E]  ') + a.label
                       : vrHint ||
                         locate ||
+                        (s.time > 5 &&
+                        s.time < 7.5 &&
+                        !s.coilTimers.some(Boolean) &&
+                        s.round === 1 &&
+                        G.room(s.p) === 'Platform 04'
+                          ? 'Shoot a blue trap when infected get close'
+                          : '') ||
                         (!session && s.time < 5 && !s.kills
                           ? 'Left click • Fire  /  Left drag • Look  /  L • Light'
                           : '')
@@ -912,7 +959,9 @@ function draw() {
   vrMask.visible = !!session && (s.hurt > 0 || (prefs.comfort && walking && playing()))
   if (session) {
     aimDot.position.copy(origin).addScaledVector(ray, contact.length - 0.02)
-    aimDot.material.color.setHex(contact.target ? 0xff5222 : 0x73ffff)
+    aimDot.material.color.setHex(
+      s.critical ? 0xffdd44 : contact.target ? 0xff5222 : contact.coil != null ? 0xffe16f : 0x73ffff,
+    )
     aimDot.scale.setScalar(Math.max(0.6, contact.length * 0.36))
     vrMask.position.copy(eye).addScaledVector(forward, 0.79)
     cam.getWorldQuaternion(vrMask.quaternion)
@@ -933,7 +982,7 @@ function draw() {
     }
     panels[0](
       ...loc.toArray(),
-      playing() && !['carrying', 'removing', 'seating'].includes(held.mode)
+      playing() && !choosing && !['carrying', 'removing', 'seating'].includes(held.mode)
         ? [
             round +
               '   ' +
@@ -960,15 +1009,19 @@ function draw() {
       center.y,
       center.z,
       playing()
-        ? msg
-          ? [msg]
-          : s.rest
-            ? ['Round ' + pad(s.round) + ' in ' + Math.ceil(s.rest) + 's', rush]
-            : s.pointsTime
-              ? ['+' + s.points + '   •   ' + s.chain + ' streak']
-              : null
+        ? choosing && !s.roll
+          ? [rush]
+          : msg
+            ? [msg]
+            : s.rest && !s.choice
+              ? ['Round ' + pad(s.round) + ' in ' + Math.ceil(s.rest) + 's', rush]
+              : s.pointsTime
+                ? ['+' + s.points + '   •   ' + s.chain + ' streak']
+                : null
         : [
-            title(),
+            s.mode === 'paused' && s.perks.length
+              ? 'Perks  •  ' + s.perks.map((k) => G.tickets[k].name).join(' / ')
+              : title(),
             round + '   ' + s.kills + ' KILLS   ' + s.score + ' PTS',
             'Right trigger • ' + (s.mode === 'paused' ? 'Resume' : 'Retry') + '      B • Exit',
           ],
@@ -988,7 +1041,8 @@ function draw() {
     $('score').textContent = s.score.toLocaleString('en-US') + ' PTS'
     $('chain').textContent = s.chain > 1 ? '×' + Math.min(5, s.chain) + '  •  ' + s.chain + ' STREAK' : ''
     $('decay').style.transform = 'scaleX(' + s.streakTime / 4.5 + ')'
-    $('points').textContent = s.pointsTime ? '+' + s.points + (s.chain % 3 === 0 ? '   PULSE READY' : '') : ''
+    $('points').textContent =
+      !choosing && s.pointsTime ? '+' + s.points + (s.chain % 3 === 0 ? '   PULSE READY' : '') : ''
     $('points').style.opacity = Math.min(1, s.pointsTime * 3)
     $('points').style.transform = 'translateY(' + (s.pointsTime - 1.15) * 25 + 'px)'
     $('conductor').hidden = !boss
@@ -1001,14 +1055,16 @@ function draw() {
       $('effects').dataset.key = buffs
       $('effects').innerHTML = buffs
     }
-    const restInfo = s.rest ? '<b>Round ' + pad(s.round) + ' in ' + Math.ceil(s.rest) + 's</b>' + rush : ''
+    const restInfo =
+      !s.choice && s.rest ? '<b>Round ' + pad(s.round) + ' in ' + Math.ceil(s.rest) + 's</b>' + rush : ''
     if ($('rush').dataset.key !== restInfo) {
       $('rush').dataset.key = restInfo
       $('rush').innerHTML = restInfo
     }
     $('notice').classList.toggle('intro', msg.startsWith('Left click'))
-    $('notice').textContent = msg
-    $('reticle').classList.toggle('hit', s.hit > 0)
+    $('notice').textContent = choosing && !s.roll ? rush : msg
+    $('reticle').classList.toggle('hit', s.hit > 0 || s.critical > 0)
+    $('reticle').classList.toggle('marked', s.critical > 0 || contact.coil != null)
     $('stats').innerHTML = '<b><strong>+</strong> ' + s.hp + '</b> HP<br>' + s.scrap + ' SCRAP'
     $('charge').innerHTML =
       G.guns[s.gun].name.toUpperCase() + (s.spare ? '   [X]' : '') + '<br><b>' + ammo + '</b><br>' + wave
@@ -1097,6 +1153,12 @@ window.render_game_to_text = () =>
           bosses: s.bosses,
           warning: s.warning,
           drops: s.drops,
+          traps: G.coils.map((c, i) => ({ ...c, charging: s.coilTimers[i], targets: G.coilCount(s, i) })),
+          zaps: s.zaps,
+          perks: s.perks,
+          choice: s.choice,
+          critical: s.critical,
+          echoPulse: s.echoPulse,
           effects: s.effects,
           film: s.film,
           fuses: s.fuses,

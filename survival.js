@@ -48,6 +48,22 @@ export const crates = [
   [-3, -14, 2, 1.2, 1.6],
   [3, -14, 2, 1.2, 1.6],
 ]
+// Coils sit on the raised freight cases and the ticket counter. Keep the
+// gameplay positions and the electrical effects on the same anchors.
+export const coils = [
+  ...crates.slice(0, 3).map(([x, z, , , h]) => ({ x, y: h + 0.35, z })),
+  { x: -2.55, y: 1.45, z: 15.75 },
+]
+export const coilRadius = 5.25,
+  recharge = 15
+export const tickets = {
+  deadeye: { name: 'Deadeye', detail: 'Headshot kills explode' },
+  rebound: { name: 'Ricochet', detail: 'Shots bounce to a second target' },
+  aftershock: { name: 'Aftershock', detail: 'Your pulse strikes twice' },
+  medic: { name: 'Field medic', detail: 'Heal 25 HP every 3 kills' },
+  payday: { name: 'Payday', detail: 'Double scrap from kills' },
+  hot: { name: 'Hot streak', detail: '5s Overdrive every 4 kills' },
+}
 // East wing opens off the platform. The relay and ward form the two ends of a loop.
 export const partitions = [
   [7.2, -16.75, 0.4, 2.5, 6],
@@ -422,6 +438,13 @@ export function create(emit = () => {}, random = Math.random) {
     streakTime: 0,
     points: 0,
     pointsTime: 0,
+    coilTimers: coils.map(() => 0),
+    zaps: [],
+    perks: [],
+    choice: null,
+    echoPulse: null,
+    perkKills: {},
+    critical: 0,
     drops: [],
     effects: { surge: 0, freeze: 0, shield: 0 },
     dropIndex: 0,
@@ -812,12 +835,37 @@ export function seatMagazine(s, remaining = s.capacity) {
   s.emit('insert')
   return true
 }
+// One offensive ticket and one utility ticket, without replacement. In
+// endless play, draw two from the remaining category if one runs out.
+function offer(s) {
+  const left = Object.keys(tickets).filter((k) => !s.perks.includes(k))
+  if (!left.length) return
+  const pick = (options) =>
+    options.length > 1 ? options[Math.floor(s.random() * options.length)] : options[0]
+  const attacks = ['deadeye', 'rebound', 'aftershock']
+  const first = pick(left.filter((k) => attacks.includes(k))) || pick(left)
+  const rest = left.filter((k) => k !== first)
+  const second = pick(rest.filter((k) => !attacks.includes(k))) || pick(rest)
+  s.choice = second ? [first, second] : [first]
+  if (!second) redeem(s, 0)
+}
+export function redeem(s, index) {
+  const key = s.choice?.[index]
+  if (!key || s.mode !== 'playing' || !s.rest) return false
+  s.choice = null
+  s.perks.push(key)
+  s.perkKills[key] = 0
+  s.emit('punch')
+  message(s, tickets[key].name + '  •  ' + tickets[key].detail, 2.4)
+  return true
+}
 export function rush(s) {
   if (s.mode !== 'playing' || s.rest <= 0.001) return
+  const auto = redeem(s, 0)
   const bonus = Math.ceil(s.rest) * 50
   s.score += bonus
   s.rest = 0.001
-  message(s, 'Early departure  +' + bonus, 1.35)
+  message(s, (auto ? tickets[s.perks.at(-1)].name + '  •  ' : '') + 'Early departure  +' + bonus, 1.55)
 }
 function hurt(s, amount, source) {
   if (s.hurt || s.effects.shield) return
@@ -937,12 +985,23 @@ function damage(s, m, value) {
       s.shock = 0
       s.emit('combo')
     }
-    s.scrap += m.boss ? 500 : m.heavy ? 180 : 100
+    s.scrap += (m.boss ? 500 : m.heavy ? 180 : 100) * (s.perks.includes('payday') ? 2 : 1)
+    if (s.perks.includes('medic') && ++s.perkKills.medic % 3 === 0 && s.hp < 100) {
+      s.hp = Math.min(100, s.hp + 25)
+      s.emit('pickup')
+    }
+    if (s.perks.includes('hot') && ++s.perkKills.hot % 4 === 0) {
+      s.effects.surge = Math.max(5, s.effects.surge)
+      s.magazine = true
+      s.ammo = s.capacity
+      s.reload = 0
+      s.emit('pickup')
+    }
     if (m.boss) {
       s.bosses++
       s.warning = null
       s.emit('victory')
-      message(s, 'Conductor down • +500 scrap', 2)
+      message(s, 'Conductor down • +' + (s.perks.includes('payday') ? 1000 : 500) + ' scrap', 2)
     }
     if (m.boss || s.kills % 4 === 1) {
       const type = ['surge', 'freeze', 'shield'][s.dropIndex++ % 3]
@@ -958,14 +1017,77 @@ function damage(s, m, value) {
 export function pulse(s) {
   if (s.shock > 0) return
   s.shock = 12
+  shockwave(s, { ...s.p }, 70)
+  if (s.perks.includes('aftershock')) s.echoPulse = { ...s.p, delay: 0.84 }
+}
+function shockwave(s, center, power) {
   s.pulseFx = 0.65
-  s.emit('pulse', s.p)
+  s.emit('pulse', center)
   for (const m of [...s.mobs])
-    if (dist(s.p, m) < 4.8 && clear(s, s.p, m, 0)) {
+    if (dist(center, m) < 4.8 && clear(s, center, m, 0)) {
       m.stun = 2.7
       m.attack = 0
-      damage(s, m, 70)
+      damage(s, m, power)
     }
+}
+function chest(m) {
+  return { x: m.x, y: m.y ?? m.scale * 1.32, z: m.z }
+}
+function nearbyTargets(s, o, radius) {
+  return s.mobs.filter((m) => {
+    const q = chest(m)
+    return Math.hypot(q.x - o.x, q.y - o.y, q.z - o.z) <= radius && beamVisible(s, o, q)
+  })
+}
+export function coilCount(s, index) {
+  return nearbyTargets(s, coils[index], coilRadius).length
+}
+function burst(s, o, targets, kind) {
+  // Keep endpoints after a kill so a lethal discharge still connects.
+  s.zaps.push({ o, ends: targets.map(chest), kind, age: 0 })
+  s.emit(kind, o)
+}
+function discharge(s, index) {
+  const o = coils[index],
+    targets = nearbyTargets(s, o, coilRadius)
+  s.coilTimers[index] = recharge
+  burst(s, o, targets, 'discharge')
+  const before = s.kills
+  for (const m of targets) {
+    m.stun = Math.max(m.stun, m.boss ? 0.48 : 2)
+    m.attack = 0
+    damage(s, m, 185)
+  }
+  const kills = s.kills - before
+  if (kills >= 2) s.scrap += 75
+  if (!s.roll && !targets.some((m) => m.boss && m.hp <= 0))
+    message(
+      s,
+      kills >= 2
+        ? 'Arc trap   ×' + kills + '   •   +75 bonus scrap'
+        : targets.length
+          ? 'Arc trap   •   ' + targets.length + ' hit'
+          : 'Trap empty  •  Lure them closer',
+      1.6,
+    )
+}
+// Secondary hits never re-trigger a shot perk or spend a second round.
+function trickShot(s, target, critical, value) {
+  const o = chest(target)
+  if (s.perks.includes('rebound')) {
+    const next = nearbyTargets(s, o, 4.5)
+      .filter((m) => m !== target)
+      .sort((a, b) => dist(a, o) - dist(b, o))[0]
+    if (next) {
+      burst(s, o, [next], 'rebound')
+      damage(s, next, value * 0.65)
+    }
+  }
+  if (critical && target.hp <= 0 && s.perks.includes('deadeye')) {
+    const targets = nearbyTargets(s, o, 3.6)
+    burst(s, { ...o, y: o.y + 0.25 }, targets, 'deadeye')
+    for (const m of targets) damage(s, m, 125)
+  }
 }
 export function trace(s, o, d) {
   let length = Math.min(
@@ -1002,7 +1124,26 @@ export function trace(s, o, d) {
       length = t
     }
   }
-  return { length: Math.max(0.05, length), target, critical }
+  let coil
+  for (const [i, c] of coils.entries()) {
+    const t = Math.max(
+      0,
+      ((c.x - o.x) * Math.sign(d.x || 1) - 0.27) / Math.abs(d.x || 1e-9),
+      ((c.y - o.y) * Math.sign(d.y || 1) - 0.35) / Math.abs(d.y || 1e-9),
+      ((c.z - o.z) * Math.sign(d.z || 1) - 0.27) / Math.abs(d.z || 1e-9),
+    )
+    if (
+      t >= length ||
+      Math.abs(o.y + t * d.y - c.y) > 0.351 ||
+      Math.abs(o.x + t * d.x - c.x) > 0.271 ||
+      Math.abs(o.z + t * d.z - c.z) > 0.271
+    )
+      continue
+    length = t
+    coil = i
+    target = critical = undefined
+  }
+  return { length: Math.max(0.05, length), target, critical, coil }
 }
 function relicHit(s, m, k) {
   const id = s.gun
@@ -1072,13 +1213,17 @@ export function shoot(s, o, d) {
   s.blast = 0.205
   if (!s.effects.surge) s.ammo--
   if (!s.ammo && !s.manualMagazines) reload(s)
-  const { length, target, critical } = trace(s, o, d)
+  const { length, target, critical, coil } = trace(s, o, d)
   s.emit('fire', { x: o.x + d.x * length, y: o.y + d.y * length, z: o.z + d.z * length })
+  if (coil != null && !s.coilTimers[coil]) discharge(s, coil)
   if (target) {
     const k = (s.boost ? 2 : 1) * (s.gun === 'domino' ? 1 + Math.min(5, s.chain) * 0.24 : 1)
     const shatter = s.gun === 'rime' && target.ice > 0
     contact(target, o, d, length, critical)
-    damage(s, target, k * (critical ? spec.bonus : spec.dmg) * (shatter ? 3 : 1))
+    const value = k * (critical ? spec.bonus : spec.dmg) * (shatter ? 3 : 1)
+    damage(s, target, value)
+    if (critical) s.critical = 0.18
+    if (s.perks.length) trickShot(s, target, critical, value)
     if (spec.perk) relicHit(s, target, k)
     if (s.gun === 'rime') {
       if (shatter) {
@@ -1983,6 +2128,13 @@ function tickFright(s, dt) {
 export function tick(s, dt) {
   if (s.mode !== 'playing') return
   s.time += dt
+  for (let i = 0; i < s.coilTimers.length; i++) s.coilTimers[i] = Math.max(0, s.coilTimers[i] - dt)
+  if (s.zaps.length) s.zaps = s.zaps.filter((z) => (z.age += dt) < 0.57)
+  s.critical = Math.max(0, s.critical - dt)
+  if (s.echoPulse && (s.echoPulse.delay -= dt) <= 0) {
+    shockwave(s, s.echoPulse, 115)
+    s.echoPulse = null
+  }
   for (const effect of ['shards', 'drain', 'relicBurst'])
     if (s[effect] && (s[effect].left -= dt) <= 0) s[effect] = null
   loot(s, dt)
@@ -2037,6 +2189,7 @@ export function tick(s, dt) {
   }
   s.dead = s.dead.filter((m) => m.down < 1.8)
   if (s.rest) {
+    if (s.rest <= dt) redeem(s, 0)
     s.rest = Math.max(0, s.rest - dt)
     if (!s.rest) {
       s.pending = 4 + s.round * 2
@@ -2046,6 +2199,7 @@ export function tick(s, dt) {
   } else if (s.pending === 0 && !s.mobs.length) {
     s.round++
     s.rest = 10
+    offer(s)
     s.shock = 0
     s.hp = Math.min(100, s.hp + 30)
     s.emit('clear')

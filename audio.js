@@ -110,6 +110,16 @@ export function sound(key, pan = 0, point = null) {
   if (!ctx || !prefs.sound) return
   if (mix.play(key, point)) return
   const hiss = (f, e, t, v) => voice(f, e, t, v, pan, 0, 'noise')
+  if (key === 'discharge') {
+    voice(180, 39, 0.62, 0.29, pan)
+    voice(1920, 65, 0.35, 0.096, pan, 0.035, 'sawtooth')
+    for (const delay of [0, 0.033, 0.112, 0.145, 0.232, 0.29])
+      voice(5420, 345, 0.086, 0.17 * (1 - delay * 2), pan, delay, 'noise')
+    return
+  }
+  if (key === 'rebound') return voice(2480, 745, 0.16, 0.036, pan, 0.037, 'triangle')
+  if (key === 'deadeye') return voice(130, 41, 0.41, 0.21, pan, 0.025)
+  if (key === 'punch') return voice(1280, 1291, 0.4, 0.041, pan, 0.12)
   // Slightly detuned bowed tones bend away from each other as the lights fail.
   if (key === 'summon') {
     voice(141, 43, 3.2, 0.29, pan)

@@ -110,6 +110,7 @@ $('help').onclick = () =>
       row('Turn / 180°', '← → / Q') +
       row('Fire / Reload', 'Left click / R') +
       row('Shockwave / Use / Swap', 'Space / E / X') +
+      row('Choose a perk', '1 / 2 or click a ticket') +
       row('Call next round early', 'Enter') +
       row('Pause / Fullscreen', 'Esc or P / F') +
       '<small>VR controllers</small>' +
@@ -122,8 +123,10 @@ $('help').onclick = () =>
       row('Magazine', 'Left grip to grab') +
       '<p>Grab the magazine under the game model, pull it away and release. Hold left grip at your left hip to grab a spare. Bring it to the dashed marker until it clicks. Press A for assisted reload.</p>' +
       row('Assist / Swap / Use', 'A / X / Right grip') +
+      row('Choose a perk', 'Left / Right trigger') +
       row('Call next round early', 'Y') +
       row('Pause / Resume', 'B / Right trigger') +
+      '<p>Shoot the blue arc traps to shock nearby infected. Catch two kills in one blast for 75 extra scrap. Traps recharge in 15 seconds. Between rounds, choose a ticket to keep its perk until the end of your run. Waiting or calling the next round early takes the first ticket.</p>' +
       '<p>Hold your flashlight on a wall or ceiling crawler until it loses its grip. When you hear a snarl, move away from its landing spot. Turn around at spawn for the Ticket Hall. Collect gold fuses there and in Cold Storage to unlock Siphon in the Boiler Room. Watch for runners.</p><p>Beyond Ticket Hall, follow Medical Records through Theatre 9 to Hydrotherapy. Walk up to each amber patient file for 600 scrap in total. In VR the dial on your left cuff shows your health.</p><p>Open the gold Mystery Box ahead on your left with E or right grip. Your first draw is free. In VR, reach for the floating ring with either controller. Squeeze grip to inspect your prize and release to equip it. Later draws cost 200 scrap.</p><p>Follow the west train through the amber doorway into Postmortem, or use the Lost Property entrance in Ticket Hall. Past Postmortem, enter Laundry. Follow the service signs through Isolation and Dispatch. Use E or right grip at all three amber breakers to earn 400 scrap and a 12-second time stop. If a porcelain mask tilts, break line of sight before the rush. Collect all three gold bells in the west wing for 300 scrap and a 15-second shield.</p><p>Keep the masked Passenger in the center of your view to stop it. Turning away lets it close the gap. You can turn off jump scares in Settings. Face the ghost in a blackout for a time stop and 100 scrap. Chain three kills to recharge your shockwave. Pick up glowing drops for temporary powers and collect three film reels in the cinema wing for an extra life.</p>',
   )
 $('settings').onclick = () => {

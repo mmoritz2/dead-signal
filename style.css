@@ -770,3 +770,51 @@ body:has(#hud.camera) #world {
     top: 76%;
   }
 }
+
+#reticle.marked {
+  background: #ffdf62;
+  box-shadow: 0 0 8px #ffbf29;
+}
+#reticle.marked.hit {
+  transform: translate(-50%, -50%) scale(2.3) rotate(45deg);
+}
+#reticle.marked.hit:before,
+#reticle.marked.hit:after {
+  background: #ffdf62;
+  box-shadow: 21px 0 #ffdf62;
+}
+
+#tickets {
+  top: 14%;
+  width: min(74vw, 117vh, 905px);
+  left: 50%;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 6px 17px #000c);
+}
+#tickets canvas {
+  position: static;
+  width: 100%;
+  height: auto;
+  display: block;
+}
+#tickets button {
+  position: absolute;
+  left: 0.8%;
+  top: 22%;
+  width: 48.4%;
+  height: 70%;
+  pointer-events: auto;
+}
+#tickets button:last-child {
+  left: 50.8%;
+}
+#tickets button:hover {
+  outline: 3px solid #fff7e0;
+  background: #fff2;
+}
+@media (max-width: 800px) {
+  #tickets {
+    width: min(96vw, 115vh);
+    top: 22%;
+  }
+}

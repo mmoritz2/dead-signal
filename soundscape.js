@@ -107,6 +107,21 @@ export function createMix(ctx, out) {
       return true
     }
     switch (key) {
+      case 'discharge':
+        clip('snap', 0.52, p, 0.71)
+        clip('crash', 0.44, p, 0.62, 0.039)
+        clip('rail', 0.24, p, 1.6, 0.092)
+        return false
+      case 'deadeye':
+        clip('thud', 0.41, p, 0.62)
+        clip('snap', 0.4, p, 1.44, 0.034)
+        return false
+      case 'rebound':
+        clip('rail', 0.13, p, 1.97, 0.036)
+        return false
+      case 'punch':
+        clip('lock', 0.46, null, 1.15)
+        return clip('bell', 0.17, null, 1.69, 0.123)
       case 'rafters':
         clip('crash', 0.28, p, 1.48)
         return clip('scrape', 0.43, p, 0.74, 0.13)
